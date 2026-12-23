@@ -1,0 +1,6 @@
+{
+  "name": "Knight League Core",
+  "description": "Infraestrutura central de backend, banco de dados relacional e API oficial do ecossistema Knight League.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

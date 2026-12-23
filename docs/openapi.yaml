@@ -1,0 +1,628 @@
+openapi: 3.0.3
+info:
+  title: Knight League Core API
+  version: 1.0.0
+  description: |
+    Especificação OpenAPI fiel aos 65 endpoints implementados no backend oficial do Knight League Core.
+    Aviso: autenticação/RBAC e CORS externo (Lovable) ainda não estão habilitados nesta versão.
+    Resultados do Knight League Game são bloqueados (HTTP 403) nos endpoints oficiais e isolados em /game-isolation/records.
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Ambiente local de desenvolvimento
+components:
+  parameters:
+    ActorHeader:
+      name: X-Actor
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 80
+      description: Identificador opcional do ator gravado em entity_audit_log (não autenticado).
+    SourceSystemHeader:
+      name: X-Source-System
+      in: header
+      required: false
+      schema:
+        type: string
+      description: Origem da chamada. Valores de jogo (ex. KNIGHT_LEAGUE_GAME) são bloqueados com 403 em rotas oficiais.
+    IdPath:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  schemas:
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: {}
+    MatchFormat:
+      type: string
+      enum: [CUSTOM_PENDING, TIME_BASED_GOALS, SETS_BASED, POINTS_RANKING, ROUNDS_BASED, MULTI_HEAT, HEAD_TO_HEAD_BOARD, OBJECTIVE_BASED]
+    RegulationStatus:
+      type: string
+      enum: [PENDING, DRAFT, UNDER_REVIEW, APPROVED, LOCKED]
+    RuleVersionStatus:
+      type: string
+      enum: [PENDING, DRAFT, UNDER_REVIEW, ACTIVE, SUPERSEDED, ARCHIVED]
+    TeamStatus:
+      type: string
+      enum: [ACTIVE, PENDING_SETUP, SUSPENDED, INACTIVE]
+    AthleteStatus:
+      type: string
+      enum: [FREE_AGENT, CONTRACTED, DRAFT_PROSPECT, INACTIVE, RETIRED]
+    SquadRole:
+      type: string
+      enum: [STARTER, RESERVE, CAPTAIN, WILDCARD, DEVELOPMENT, UNASSIGNED]
+    CompetitionFormat:
+      type: string
+      enum: [PENDING_REGULATION, LEAGUE, GROUPS_AND_KNOCKOUT, KNOCKOUT, SWISS, CIRCUIT, CUSTOM_MULTI_STAGE]
+    StageType:
+      type: string
+      enum: [GROUP_STAGE, LEAGUE_PHASE, KNOCKOUT, SWISS, PLAY_IN, FINAL, HEAT_SERIES, CUSTOM_PENDING]
+    MatchStatus:
+      type: string
+      enum: [SCHEDULED, LIVE, COMPLETED, POSTPONED, CANCELLED, AWARDED]
+    GenericEnvelope:
+      type: object
+      properties:
+        data: { type: object }
+    GenericListEnvelope:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { type: object }
+        total: { type: integer }
+  responses:
+    BadRequest:
+      description: Erro de validação Zod ou parâmetro inválido
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    ForbiddenGame:
+      description: Escrita bloqueada por origem Knight League Game
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: Registro não encontrado
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: Conflito de unicidade, FK ou regra de integridade/travamento
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Unprocessable:
+      description: Violação de regra de domínio/CHECK
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+paths:
+  /health:
+    get:
+      tags: [Core]
+      summary: Estado do serviço e contagens reais do banco
+      responses:
+        '200': { description: OK }
+  /docs:
+    get:
+      tags: [Core]
+      summary: Documentação estruturada em JSON
+      responses:
+        '200': { description: OK }
+
+  /modalities:
+    get:
+      tags: [Modalidades]
+      summary: Lista as 12 modalidades
+      parameters:
+        - { name: regulation_status, in: query, schema: { $ref: '#/components/schemas/RegulationStatus' } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/GenericListEnvelope' } } } }
+  /modalities/{id}:
+    get:
+      tags: [Modalidades]
+      summary: Detalhes da modalidade e suas posições
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Modalidades]
+      summary: Atualiza modalidade
+      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                category: { type: string }
+                description: { type: string, nullable: true }
+                match_format_type: { $ref: '#/components/schemas/MatchFormat' }
+                match_format_schema: { type: object, nullable: true }
+                roster_min_size: { type: integer, nullable: true }
+                roster_max_size: { type: integer, nullable: true }
+                regulation_status: { $ref: '#/components/schemas/RegulationStatus' }
+                active_rule_version_id: { type: string, nullable: true }
+                is_provisional: { type: boolean }
+      responses:
+        '200': { description: Atualizada }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /modalities/{id}/positions:
+    get:
+      tags: [Modalidades]
+      summary: Lista posições da modalidade
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Modalidades]
+      summary: Cadastra posição na modalidade
+      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name, abbreviation]
+              properties:
+                code: { type: string }
+                name: { type: string }
+                abbreviation: { type: string }
+                slot_order: { type: integer }
+                is_required: { type: boolean }
+                regulation_status: { type: string, enum: [PENDING, DRAFT, APPROVED] }
+                description: { type: string, nullable: true }
+      responses:
+        '201': { description: Criada }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /modalities/{id}/positions/{posId}:
+    patch:
+      tags: [Modalidades]
+      summary: Atualiza posição da modalidade
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+        - { name: posId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/ActorHeader' }
+      responses:
+        '200': { description: Atualizada }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Modalidades]
+      summary: Remove posição da modalidade
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+        - { name: posId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/ActorHeader' }
+      responses:
+        '200': { description: Removida }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /teams:
+    get:
+      tags: [Equipes]
+      summary: Lista equipes oficiais
+      parameters:
+        - { name: search, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/TeamStatus' } }
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [Equipes]
+      summary: Cadastra nova equipe
+      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name, short_name]
+              properties:
+                code: { type: string }
+                name: { type: string }
+                short_name: { type: string }
+                city: { type: string, nullable: true }
+                country: { type: string, nullable: true }
+                founded_year: { type: integer, nullable: true }
+                status: { $ref: '#/components/schemas/TeamStatus' }
+                is_official: { type: boolean }
+                is_provisional: { type: boolean }
+                notes: { type: string, nullable: true }
+                metadata: { type: object, nullable: true }
+      responses:
+        '201': { description: Criada }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /teams/{id}:
+    get:
+      tags: [Equipes]
+      summary: Detalhes da equipe, presidentes, elencos e draft picks
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Equipes]
+      summary: Atualiza dados da equipe
+      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
+      responses:
+        '200': { description: Atualizada }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /teams/{id}/presidents:
+    get:
+      tags: [Equipes]
+      summary: Histórico presidencial da equipe
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200': { description: OK }
+  /teams/{id}/rosters:
+    get:
+      tags: [Equipes]
+      summary: Elencos da equipe
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200': { description: OK }
+
+  /people:
+    get:
+      tags: [Pessoas]
+      summary: Lista pessoas cadastradas
+      parameters: [{ name: search, in: query, schema: { type: string } }]
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Pessoas]
+      summary: Cadastra pessoa base
+      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [full_name]
+              properties:
+                person_code: { type: string }
+                full_name: { type: string }
+                display_name: { type: string }
+                birth_date: { type: string, nullable: true }
+                nationality: { type: string, nullable: true }
+                document_code: { type: string, nullable: true }
+                status: { type: string, enum: [ACTIVE, INACTIVE, ARCHIVED] }
+                is_provisional: { type: boolean }
+                metadata: { type: object, nullable: true }
+      responses:
+        '201': { description: Criada }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /people/{id}:
+    get:
+      tags: [Pessoas]
+      summary: Detalhes da pessoa e papéis
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+    patch:
+      tags: [Pessoas]
+      summary: Atualiza pessoa
+      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '200': { description: Atualizada }, '404': { $ref: '#/components/responses/NotFound' } }
+
+  /athletes:
+    get:
+      tags: [Atletas]
+      summary: Lista atletas
+      parameters:
+        - { name: search, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/AthleteStatus' } }
+        - { name: draft_eligible, in: query, schema: { type: string } }
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Atletas]
+      summary: Cadastra atleta (person_id ou person inline atômico)
+      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '201': { description: Criado }, '400': { $ref: '#/components/responses/BadRequest' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /athletes/{id}:
+    get:
+      tags: [Atletas]
+      summary: Detalhes do atleta, histórico de elencos e ratings
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+    patch:
+      tags: [Atletas]
+      summary: Atualiza atleta
+      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '200': { description: Atualizado }, '404': { $ref: '#/components/responses/NotFound' } }
+
+  /rosters:
+    get:
+      tags: [Elencos]
+      summary: Lista elencos
+      parameters:
+        - { name: team_id, in: query, schema: { type: string } }
+        - { name: modality_id, in: query, schema: { type: string } }
+        - { name: season_id, in: query, schema: { type: string } }
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Elencos]
+      summary: Cria elenco único (equipe + modalidade + temporada)
+      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '201': { description: Criado }, '409': { $ref: '#/components/responses/Conflict' }, '422': { $ref: '#/components/responses/Unprocessable' } }
+  /rosters/{id}:
+    get:
+      tags: [Elencos]
+      summary: Detalhes do elenco e vínculos
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+    patch:
+      tags: [Elencos]
+      summary: Atualiza elenco
+      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '200': { description: Atualizado }, '422': { $ref: '#/components/responses/Unprocessable' } }
+  /rosters/{id}/entries:
+    post:
+      tags: [Elencos]
+      summary: Vincula atleta validando posição e duplicidade
+      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '201': { description: Criado }, '409': { $ref: '#/components/responses/Conflict' }, '422': { $ref: '#/components/responses/Unprocessable' } }
+  /rosters/{id}/entries/{entryId}:
+    patch:
+      tags: [Elencos]
+      summary: Atualiza ou desativa vínculo de atleta no elenco
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+        - { name: entryId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/ActorHeader' }
+      responses: { '200': { description: Atualizado }, '409': { $ref: '#/components/responses/Conflict' }, '422': { $ref: '#/components/responses/Unprocessable' } }
+
+  /presidents:
+    get:
+      tags: [Presidentes]
+      summary: Lista presidentes atuais (ou histórico com current=false)
+      parameters: [{ name: current, in: query, schema: { type: string, enum: ['true', 'false'] } }]
+      responses: { '200': { description: OK } }
+  /presidents/assign:
+    post:
+      tags: [Presidentes]
+      summary: Nomeia ou sucede presidente preservando mandato anterior
+      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '201': { description: Nomeado }, '400': { $ref: '#/components/responses/BadRequest' }, '404': { $ref: '#/components/responses/NotFound' } }
+
+  /draft/events:
+    get:
+      tags: [Draft]
+      summary: Lista eventos de Draft
+      responses: { '200': { description: OK } }
+  /draft/{year}:
+    get:
+      tags: [Draft]
+      summary: Consulta evento e ordem das picks (ex. 2027)
+      parameters:
+        - { name: year, in: path, required: true, schema: { type: integer } }
+        - { name: round, in: query, schema: { type: integer } }
+      responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+    patch:
+      tags: [Draft]
+      summary: Atualiza metadados/status do evento de Draft
+      parameters:
+        - { name: year, in: path, required: true, schema: { type: integer } }
+        - { $ref: '#/components/parameters/ActorHeader' }
+      responses: { '200': { description: Atualizado } }
+  /draft/{year}/picks:
+    post:
+      tags: [Draft]
+      summary: Adiciona nova escolha ao evento de Draft
+      parameters:
+        - { name: year, in: path, required: true, schema: { type: integer } }
+        - { $ref: '#/components/parameters/ActorHeader' }
+      responses: { '201': { description: Criada }, '409': { $ref: '#/components/responses/Conflict' } }
+  /draft/{year}/swap:
+    post:
+      tags: [Draft]
+      summary: Permuta current_team_id entre duas picks
+      parameters:
+        - { name: year, in: path, required: true, schema: { type: integer } }
+        - { $ref: '#/components/parameters/ActorHeader' }
+      responses: { '200': { description: Permutadas } }
+  /draft/picks/{pickId}:
+    patch:
+      tags: [Draft]
+      summary: Atualiza pick (trade preservando original_team_id ou seleção de atleta)
+      parameters:
+        - { name: pickId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/ActorHeader' }
+      responses: { '200': { description: Atualizada }, '409': { $ref: '#/components/responses/Conflict' } }
+
+  /seasons:
+    get:
+      tags: [Temporadas]
+      summary: Lista temporadas
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Temporadas]
+      summary: Cria temporada
+      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '201': { description: Criada }, '409': { $ref: '#/components/responses/Conflict' } }
+  /seasons/{id}:
+    patch:
+      tags: [Temporadas]
+      summary: Atualiza temporada
+      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '200': { description: Atualizada } }
+
+  /competitions:
+    get:
+      tags: [Competições]
+      summary: Lista competições
+      parameters:
+        - { name: modality_id, in: query, schema: { type: string } }
+        - { name: season_id, in: query, schema: { type: string } }
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Competições]
+      summary: Cadastra competição oficial
+      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '201': { description: Criada }, '409': { $ref: '#/components/responses/Conflict' } }
+  /competitions/{id}:
+    get:
+      tags: [Competições]
+      summary: Detalhes da competição com fases, grupos, equipes e partidas
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+    patch:
+      tags: [Competições]
+      summary: Atualiza competição
+      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '200': { description: Atualizada } }
+  /competitions/{id}/stages:
+    post:
+      tags: [Competições]
+      summary: Adiciona fase à competição
+      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '201': { description: Criada }, '409': { $ref: '#/components/responses/Conflict' } }
+  /competitions/stages/{stageId}/groups:
+    post:
+      tags: [Competições]
+      summary: Adiciona grupo à fase
+      parameters:
+        - { name: stageId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/ActorHeader' }
+      responses: { '201': { description: Criado } }
+  /competitions/groups/{groupId}/teams:
+    post:
+      tags: [Competições]
+      summary: Inscreve equipe em grupo
+      parameters:
+        - { name: groupId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/ActorHeader' }
+      responses: { '201': { description: Inscrita }, '422': { $ref: '#/components/responses/Unprocessable' } }
+
+  /matches:
+    get:
+      tags: [Partidas]
+      summary: Lista partidas multi-formato e participantes
+      parameters:
+        - { name: competition_id, in: query, schema: { type: string } }
+        - { name: modality_id, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/MatchStatus' } }
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Partidas]
+      summary: Agenda partida oficial (bloqueia origem Knight League Game)
+      parameters: [{ $ref: '#/components/parameters/ActorHeader' }, { $ref: '#/components/parameters/SourceSystemHeader' }]
+      responses: { '201': { description: Criada }, '403': { $ref: '#/components/responses/ForbiddenGame' }, '422': { $ref: '#/components/responses/Unprocessable' } }
+  /matches/{id}/result:
+    post:
+      tags: [Partidas]
+      summary: Registra resultado oficial (bloqueia origem Knight League Game)
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+        - { $ref: '#/components/parameters/ActorHeader' }
+        - { $ref: '#/components/parameters/SourceSystemHeader' }
+      responses: { '200': { description: Registrado }, '403': { $ref: '#/components/responses/ForbiddenGame' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /matches/{id}/status:
+    patch:
+      tags: [Partidas]
+      summary: Atualiza status oficial da partida (bloqueia origem Knight League Game)
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+        - { $ref: '#/components/parameters/ActorHeader' }
+        - { $ref: '#/components/parameters/SourceSystemHeader' }
+      responses: { '200': { description: Atualizado }, '403': { $ref: '#/components/responses/ForbiddenGame' } }
+
+  /game-isolation/records:
+    get:
+      tags: [Isolamento Game]
+      summary: Lista registros simulados isolados e tentativas bloqueadas
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Isolamento Game]
+      summary: Recebe saída do Knight League Game em tabela isolada
+      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '201': { description: Gravado em sandbox isolado }, '404': { $ref: '#/components/responses/NotFound' } }
+
+  /ratings-stats/ratings/definitions:
+    get:
+      tags: [Ratings & Estatísticas]
+      summary: Lista definições de ratings
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Ratings & Estatísticas]
+      summary: Cria definição de rating
+      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '201': { description: Criada }, '422': { $ref: '#/components/responses/Unprocessable' } }
+  /ratings-stats/ratings/snapshots:
+    get:
+      tags: [Ratings & Estatísticas]
+      summary: Lista snapshots de rating (limite 200)
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Ratings & Estatísticas]
+      summary: Registra snapshot oficial de rating (bloqueia origem Game)
+      parameters: [{ $ref: '#/components/parameters/ActorHeader' }, { $ref: '#/components/parameters/SourceSystemHeader' }]
+      responses: { '201': { description: Criado }, '403': { $ref: '#/components/responses/ForbiddenGame' }, '422': { $ref: '#/components/responses/Unprocessable' } }
+  /ratings-stats/stats/definitions:
+    get:
+      tags: [Ratings & Estatísticas]
+      summary: Lista definições de métricas estatísticas
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Ratings & Estatísticas]
+      summary: Cria definição de métrica estatística
+      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '201': { description: Criada } }
+  /ratings-stats/stats/records:
+    get:
+      tags: [Ratings & Estatísticas]
+      summary: Lista registros oficiais de estatísticas (limite 200)
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Ratings & Estatísticas]
+      summary: Registra estatística oficial (bloqueia origem Game)
+      parameters: [{ $ref: '#/components/parameters/ActorHeader' }, { $ref: '#/components/parameters/SourceSystemHeader' }]
+      responses: { '201': { description: Criado }, '403': { $ref: '#/components/responses/ForbiddenGame' }, '422': { $ref: '#/components/responses/Unprocessable' } }
+
+  /rules:
+    get:
+      tags: [Regras & Auditoria]
+      summary: Lista versões de regras
+      parameters: [{ name: modality_id, in: query, schema: { type: string } }]
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Regras & Auditoria]
+      summary: Cria nova versão de regra (trava automaticamente se status=ACTIVE)
+      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '201': { description: Criada }, '404': { $ref: '#/components/responses/NotFound' } }
+  /rules/{id}:
+    patch:
+      tags: [Regras & Auditoria]
+      summary: Atualiza versão de regra não travada (409 se is_locked=1)
+      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
+      responses: { '200': { description: Atualizada }, '409': { $ref: '#/components/responses/Conflict' } }
+  /rules/audit-log:
+    get:
+      tags: [Regras & Auditoria]
+      summary: Consulta trilha de auditoria imutável
+      parameters:
+        - { name: entity_type, in: query, schema: { type: string } }
+        - { name: action, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 300, default: 80 } }
+      responses: { '200': { description: OK } }
