@@ -1,39 +1,121 @@
 openapi: 3.0.3
 info:
-  title: Knight League Core API
-  version: 1.0.0
+  title: "Knight League Core API"
+  version: "1.0.0"
   description: |
-    Especificação OpenAPI fiel aos 65 endpoints implementados no backend oficial do Knight League Core.
-    Aviso: autenticação/RBAC e CORS externo (Lovable) ainda não estão habilitados nesta versão.
-    Resultados do Knight League Game são bloqueados (HTTP 403) nos endpoints oficiais e isolados em /game-isolation/records.
+    Especificacao OpenAPI 3.0.3 fiel ao comportamento REAL do backend Knight League Core:
+    15 modulos Express, 15 tags, 43 caminhos e 65 operacoes (29 GET, 22 POST, 13 PATCH, 1 DELETE).
+
+    AVISOS DE CONTRATO E PRODUCAO:
+    - Sem exposicao publica autorizada: URL HTTPS oficial, autenticacao/RBAC, CORS externo, rate limiting e headers de seguranca estao PENDENTES DE DEFINICAO.
+    - X-Source-System / X-Origin-System sao declarativos ate existir autenticacao criptografica por servico.
+    - Flags: a API converte flags principais para boolean, MAS 3 colecoes aninhadas retornam integer bruto (0|1) do SQLite:
+      1) GET /people/{id} -> athlete_profile.draft_eligible (0|1)
+      2) GET /people/{id} -> presidencies[].is_current (0|1)
+      3) GET /athletes/{id} -> roster_history[].is_active (0|1)
+    - Campos JSON: recursos formatados retornam DUPLAMENTE o campo TEXT bruto (*_json: string | null) e o objeto parseado (string JSON -> object | null).
+      Excecao: GET /game-isolation/records -> blockedAttempts[] retorna before_json, after_json e after (nao retorna before parseado).
+    - Datas: datas civis (YYYY-MM-DD) em birth_date, term_start (default slice 0..10), term_end; instantes ISO-8601 UTC (toISOString()) em created_at, updated_at, joined_at, left_at, recorded_at, received_at, timestamp.
+      Campos com optionalDate (start_date, end_date, scheduled_date, scheduled_at, effective_from, effective_to, term_start, birth_date) aceitam YYYY-MM-DD ou ISO-8601 com/sem offset sem normalizacao forcada para UTC.
+    - Pontos de negocio PENDENTES DE DEFINICAO: associacao de competicoes a QUALIFIER / MAJOR / THE CROWN; criterios de classificacao/desempate/chaveamento; suporte real a MATCH_PARTICIPANT em stat_records; politica de exposicao de dados pessoais (document_code, birth_date); cores/logos/identidade visual das 48 equipes.
 servers:
-  - url: http://localhost:3000/api/v1
-    description: Ambiente local de desenvolvimento
+  - url: "http://localhost:3000/api/v1"
+    description: "Ambiente local de desenvolvimento (URL HTTPS oficial de producao PENDENTE DE DEFINICAO)"
+tags:
+  - name: "Saúde"
+    description: "Modulo server/modules/health.ts (1 operacao)"
+  - name: "Documentação"
+    description: "Modulo server/modules/docs.ts (1 operacao)"
+  - name: "Modalidades"
+    description: "Modulo server/modules/modalities.ts (7 operacoes)"
+  - name: "Equipes"
+    description: "Modulo server/modules/teams.ts (6 operacoes)"
+  - name: "Pessoas"
+    description: "Modulo server/modules/people.ts (4 operacoes)"
+  - name: "Atletas"
+    description: "Modulo server/modules/athletes.ts (4 operacoes)"
+  - name: "Elencos"
+    description: "Modulo server/modules/rosters.ts (6 operacoes)"
+  - name: "Presidentes"
+    description: "Modulo server/modules/presidents.ts (2 operacoes)"
+  - name: "Draft"
+    description: "Modulo server/modules/draft.ts (6 operacoes)"
+  - name: "Temporadas"
+    description: "Modulo server/modules/seasons.ts (3 operacoes)"
+  - name: "Competições"
+    description: "Modulo server/modules/competitions.ts (7 operacoes)"
+  - name: "Partidas"
+    description: "Modulo server/modules/matches.ts (4 operacoes)"
+  - name: "Isolamento Game"
+    description: "Modulo server/modules/game-isolation.ts (2 operacoes)"
+  - name: "Ratings & Estatísticas"
+    description: "Modulo server/modules/ratings-stats.ts (8 operacoes)"
+  - name: "Regras & Auditoria"
+    description: "Modulo server/modules/rules.ts (4 operacoes)"
 components:
   parameters:
     ActorHeader:
-      name: X-Actor
+      name: "X-Actor"
       in: header
       required: false
       schema:
         type: string
         maxLength: 80
-      description: Identificador opcional do ator gravado em entity_audit_log (não autenticado).
+      description: "Identificador opcional do ator gravado em entity_audit_log (nao autenticado; padrao api_client)."
     SourceSystemHeader:
-      name: X-Source-System
+      name: "X-Source-System"
       in: header
       required: false
       schema:
         type: string
-      description: Origem da chamada. Valores de jogo (ex. KNIGHT_LEAGUE_GAME) são bloqueados com 403 em rotas oficiais.
+      description: "Origem declarada da chamada. Valores contendo KNIGHT_LEAGUE_GAME, GAME_ENGINE, GAME_SIMULATION, GAME_SANDBOX, KL_GAME ou GAME retornam HTTP 403."
+    OriginSystemHeader:
+      name: "X-Origin-System"
+      in: header
+      required: false
+      schema:
+        type: string
+      description: "Header alternativo inspecionado junto a X-Source-System pela guarda isKnightLeagueGameSource."
     IdPath:
       name: id
       in: path
       required: true
       schema:
         type: string
+  responses:
+    BadRequest:
+      description: "Erro de validacao Zod ou parametro invalido (VALIDATION_ERROR, INVALID_DRAFT_YEAR, PERSON_REQUIRED)."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorResponse"
+    ForbiddenGame:
+      description: "Escrita bloqueada por origem Knight League Game (GAME_SOURCE_BLOCKED ou GAME_RESULT_OVERWRITE_FORBIDDEN)."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorResponse"
+    NotFound:
+      description: "Recurso ou referencia nao encontrada (*_NOT_FOUND, ENDPOINT_NOT_FOUND)."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorResponse"
+    Conflict:
+      description: "Conflito de unicidade, FK, travamento ou duplicidade ativa (UNIQUE_CONSTRAINT, FOREIGN_KEY_CONSTRAINT, RULE_VERSION_LOCKED, ROSTER_LOCKED, DRAFT_PICK_LOCKED, ATHLETE_ALREADY_ROSTERED, ATHLETE_ALREADY_DRAFTED)."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorResponse"
+    Unprocessable:
+      description: "Violacao de regra de dominio ou CHECK (CHECK_CONSTRAINT, POSITION_MODALITY_MISMATCH, MATCH_MODALITY_MISMATCH, STAGE_COMPETITION_MISMATCH, GROUP_STAGE_MISMATCH, INVALID_ROSTER_BOUNDS, ROSTER_FULL, GROUP_FULL, PARTICIPANT_INVALID, INVALID_SCALE, RATING_SCOPE_MISMATCH, RATING_OUT_OF_RANGE, STAT_VALUE_REQUIRED)."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorResponse"
   schemas:
-    ApiError:
+    # --- Errors & Common ---
+    ApiErrorResponse:
       type: object
       required: [error]
       properties:
@@ -41,588 +123,2931 @@ components:
           type: object
           required: [code, message]
           properties:
-            code: { type: string }
-            message: { type: string }
-            details: {}
+            code:
+              type: string
+              example: "VALIDATION_ERROR"
+            message:
+              type: string
+              example: "Os dados enviados nao passaram na validacao."
+            details:
+              nullable: true
+              description: "Array de issues Zod ({ path, message }) ou objeto { detail } em erros SQLite."
+    JsonObjectNullable:
+      type: object
+      nullable: true
+      additionalProperties: true
+      description: "Objeto JSON livre sem schema interno fixado (PENDENTE DE DEFINICAO por modalidade/dominio)."
+    IsoDateOrTimestamp:
+      type: string
+      pattern: "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2}))?$"
+      description: "Data civil (YYYY-MM-DD) ou instante ISO-8601 com ou sem timezone; backend nao normaliza offset."
+    # --- Enums ---
     MatchFormat:
       type: string
       enum: [CUSTOM_PENDING, TIME_BASED_GOALS, SETS_BASED, POINTS_RANKING, ROUNDS_BASED, MULTI_HEAT, HEAD_TO_HEAD_BOARD, OBJECTIVE_BASED]
     RegulationStatus:
       type: string
       enum: [PENDING, DRAFT, UNDER_REVIEW, APPROVED, LOCKED]
+    PositionRegulationStatus:
+      type: string
+      enum: [PENDING, DRAFT, APPROVED]
+    EngineStatus:
+      type: string
+      enum: [NOT_IMPLEMENTED, SPEC_PENDING]
     RuleVersionStatus:
       type: string
       enum: [PENDING, DRAFT, UNDER_REVIEW, ACTIVE, SUPERSEDED, ARCHIVED]
     TeamStatus:
       type: string
       enum: [ACTIVE, PENDING_SETUP, SUSPENDED, INACTIVE]
+    PersonStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE, ARCHIVED]
     AthleteStatus:
       type: string
       enum: [FREE_AGENT, CONTRACTED, DRAFT_PROSPECT, INACTIVE, RETIRED]
+    RosterStatus:
+      type: string
+      enum: [DRAFT, SUBMITTED, APPROVED, LOCKED]
     SquadRole:
       type: string
       enum: [STARTER, RESERVE, CAPTAIN, WILDCARD, DEVELOPMENT, UNASSIGNED]
+    DraftEventStatus:
+      type: string
+      enum: [PLANNED, ORDER_PENDING, ORDER_CONFIRMED, IN_PROGRESS, COMPLETED]
+    DraftPickStatus:
+      type: string
+      enum: [OPEN, ASSIGNED, TRADED, LOCKED]
+    SeasonStatus:
+      type: string
+      enum: [PLANNED, ACTIVE, ARCHIVED]
     CompetitionFormat:
       type: string
       enum: [PENDING_REGULATION, LEAGUE, GROUPS_AND_KNOCKOUT, KNOCKOUT, SWISS, CIRCUIT, CUSTOM_MULTI_STAGE]
+    CompetitionStatus:
+      type: string
+      enum: [DRAFT, PENDING_REGULATION, SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED]
+    CompetitionDataOrigin:
+      type: string
+      enum: [OFFICIAL_REGISTRY, IMPORTED_VERIFIED]
     StageType:
       type: string
       enum: [GROUP_STAGE, LEAGUE_PHASE, KNOCKOUT, SWISS, PLAY_IN, FINAL, HEAT_SERIES, CUSTOM_PENDING]
+    StageStatus:
+      type: string
+      enum: [PLANNED, ACTIVE, COMPLETED, CANCELLED]
     MatchStatus:
       type: string
       enum: [SCHEDULED, LIVE, COMPLETED, POSTPONED, CANCELLED, AWARDED]
-    GenericEnvelope:
+    OfficialDataSource:
+      type: string
+      enum: [OFFICIAL_MANUAL, OFFICIAL_IMPORT]
+    RatingScope:
+      type: string
+      enum: [ATHLETE, TEAM]
+    RatingFormulaStatus:
+      type: string
+      enum: [PENDING_DEFINITION, DRAFT, APPROVED]
+    RatingSnapshotSource:
+      type: string
+      enum: [OFFICIAL_CALCULATION, MANUAL_APPROVED]
+    StatEntityScope:
+      type: string
+      enum: [ATHLETE, TEAM, MATCH_PARTICIPANT]
+      description: "MATCH_PARTICIPANT aceito em stat_metric_definitions, porem stat_records aceita apenas ATHLETE ou TEAM (incompatibilidade C11)."
+    StatDataType:
+      type: string
+      enum: [INTEGER, DECIMAL, DURATION_MS, PERCENTAGE, TEXT]
+    StatAggregationType:
+      type: string
+      enum: [SUM, AVG, MAX, MIN, LAST, NONE]
+    StatMetricStatus:
+      type: string
+      enum: [PENDING_DEFINITION, ACTIVE, DEPRECATED]
+    IsolationStatus:
+      type: string
+      enum: [ISOLATED_NON_OFFICIAL, REVIEW_ARCHIVED]
+    # --- Health & Docs ---
+    HealthResponse:
+      type: object
+      required: [service, schemaVersion, databaseEngine, status, timestamp, guards, counts]
+      properties:
+        service: { type: string, example: "Knight League Core API" }
+        schemaVersion: { type: string, example: "1.0.0" }
+        databaseEngine: { type: string, example: "SQLite (WAL + FK ON)" }
+        status: { type: string, example: "ok" }
+        timestamp: { type: string, format: date-time, example: "2026-12-24T12:00:00.000Z" }
+        guards:
+          type: object
+          required: [simulationEnginesImplemented, gameResultsCanOverwriteOfficial, pendingRegulationsLocked, blockedGameWriteAttempts]
+          properties:
+            simulationEnginesImplemented: { type: boolean, example: false }
+            gameResultsCanOverwriteOfficial: { type: boolean, example: false }
+            pendingRegulationsLocked: { type: boolean, example: false }
+            blockedGameWriteAttempts: { type: integer, example: 0 }
+        counts:
+          type: object
+          required: [modalities, pendingModalities, teams, assignedPresidents, people, athletes, rosters, rosterEntries, seasons, draftEvents, draftPicks, competitions, competitionStages, competitionGroups, matches, gameSandboxRecords, ratingDefinitions, ratingSnapshots, statMetricDefinitions, statRecords, ruleVersions, auditLogs]
+          properties:
+            modalities: { type: integer, example: 12 }
+            pendingModalities: { type: integer, example: 12 }
+            teams: { type: integer, example: 48 }
+            assignedPresidents: { type: integer, example: 0 }
+            people: { type: integer, example: 0 }
+            athletes: { type: integer, example: 0 }
+            rosters: { type: integer, example: 0 }
+            rosterEntries: { type: integer, example: 0 }
+            seasons: { type: integer, example: 1 }
+            draftEvents: { type: integer, example: 1 }
+            draftPicks: { type: integer, example: 48 }
+            competitions: { type: integer, example: 0 }
+            competitionStages: { type: integer, example: 0 }
+            competitionGroups: { type: integer, example: 0 }
+            matches: { type: integer, example: 0 }
+            gameSandboxRecords: { type: integer, example: 0 }
+            ratingDefinitions: { type: integer, example: 0 }
+            ratingSnapshots: { type: integer, example: 0 }
+            statMetricDefinitions: { type: integer, example: 0 }
+            statRecords: { type: integer, example: 0 }
+            ruleVersions: { type: integer, example: 1 }
+            auditLogs: { type: integer, example: 5 }
+    DocsCatalogResponse:
+      type: object
+      required: [service, schemaVersion, summary, guarantees, tables, endpoints]
+      properties:
+        service: { type: string, example: "Knight League Core" }
+        schemaVersion: { type: string, example: "1.0.0" }
+        summary: { type: string }
+        guarantees:
+          type: array
+          items: { type: string }
+        tables:
+          type: array
+          items:
+            type: object
+            required: [name, module, description, keyColumns]
+            properties:
+              name: { type: string }
+              module: { type: string }
+              description: { type: string }
+              keyColumns:
+                type: array
+                items: { type: string }
+        endpoints:
+          type: array
+          description: "Catalogo completo das 65 rotas reais do backend."
+          items:
+            type: object
+            required: [method, path, module, summary]
+            properties:
+              method: { type: string, enum: [GET, POST, PATCH, DELETE] }
+              path: { type: string }
+              module: { type: string }
+              summary: { type: string }
+    # --- Modalities ---
+    Modality:
+      type: object
+      required: [id, code, name, slug, category, description, match_format_type, match_format_schema_json, match_format_schema, roster_min_size, roster_max_size, regulation_status, engine_status, active_rule_version_id, is_provisional, display_order, created_at, updated_at]
+      properties:
+        id: { type: string, example: "mod-01" }
+        code: { type: string, example: "MOD-01" }
+        name: { type: string, example: "Modalidade 01" }
+        slug: { type: string, example: "modalidade-01" }
+        category: { type: string, example: "PENDING_CLASSIFICATION" }
+        description: { type: string, nullable: true }
+        match_format_type: { $ref: "#/components/schemas/MatchFormat" }
+        match_format_schema_json: { type: string, nullable: true, description: "Serializacao TEXT bruta do SQLite." }
+        match_format_schema: { $ref: "#/components/schemas/JsonObjectNullable" }
+        roster_min_size: { type: integer, nullable: true }
+        roster_max_size: { type: integer, nullable: true }
+        regulation_status: { $ref: "#/components/schemas/RegulationStatus" }
+        engine_status: { $ref: "#/components/schemas/EngineStatus" }
+        active_rule_version_id: { type: string, nullable: true, example: "rule-core-0-1-0" }
+        is_provisional: { type: boolean, example: true }
+        display_order: { type: integer, example: 1 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ModalityListItem:
+      allOf:
+        - $ref: "#/components/schemas/Modality"
+        - type: object
+          required: [positions_count, rosters_count, competitions_count]
+          properties:
+            positions_count: { type: integer }
+            rosters_count: { type: integer }
+            competitions_count: { type: integer }
+    ModalityPosition:
+      type: object
+      required: [id, modality_id, code, name, abbreviation, slot_order, is_required, regulation_status, description, created_at, updated_at]
+      properties:
+        id: { type: string }
+        modality_id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        abbreviation: { type: string }
+        slot_order: { type: integer }
+        is_required: { type: boolean }
+        regulation_status: { $ref: "#/components/schemas/PositionRegulationStatus" }
+        description: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ModalityDetail:
+      allOf:
+        - $ref: "#/components/schemas/Modality"
+        - type: object
+          required: [positions]
+          properties:
+            positions:
+              type: array
+              items: { $ref: "#/components/schemas/ModalityPosition" }
+    UpdateModalityRequest:
       type: object
       properties:
-        data: { type: object }
-    GenericListEnvelope:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        category: { type: string, minLength: 2, maxLength: 80 }
+        description: { type: string, maxLength: 800, nullable: true }
+        match_format_type: { $ref: "#/components/schemas/MatchFormat" }
+        match_format_schema: { $ref: "#/components/schemas/JsonObjectNullable" }
+        roster_min_size: { type: integer, minimum: 0, maximum: 200, nullable: true }
+        roster_max_size: { type: integer, minimum: 0, maximum: 200, nullable: true }
+        regulation_status: { $ref: "#/components/schemas/RegulationStatus" }
+        active_rule_version_id: { type: string, maxLength: 80, nullable: true }
+        is_provisional: { type: boolean }
+    CreatePositionRequest:
+      type: object
+      required: [code, name, abbreviation]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 30 }
+        name: { type: string, minLength: 2, maxLength: 100 }
+        abbreviation: { type: string, minLength: 1, maxLength: 12 }
+        slot_order: { type: integer, minimum: 1, maximum: 99 }
+        is_required: { type: boolean }
+        regulation_status: { $ref: "#/components/schemas/PositionRegulationStatus" }
+        description: { type: string, maxLength: 400, nullable: true }
+    UpdatePositionRequest:
       type: object
       properties:
+        code: { type: string, minLength: 1, maxLength: 30 }
+        name: { type: string, minLength: 2, maxLength: 100 }
+        abbreviation: { type: string, minLength: 1, maxLength: 12 }
+        slot_order: { type: integer, minimum: 1, maximum: 99 }
+        is_required: { type: boolean }
+        regulation_status: { $ref: "#/components/schemas/PositionRegulationStatus" }
+        description: { type: string, maxLength: 400, nullable: true }
+    DeletePositionResponse:
+      type: object
+      required: [deleted]
+      properties:
+        deleted: { type: boolean, example: true }
+    # --- Teams ---
+    Team:
+      type: object
+      description: "Cores, logos e identidade visual oficial das equipes ainda sao PENDENTES DE DEFINICAO (nao presentes no schema)."
+      required: [id, code, name, short_name, slug, city, country, founded_year, status, is_official, is_provisional, official_order, notes, metadata_json, metadata, created_at, updated_at]
+      properties:
+        id: { type: string, example: "team-01" }
+        code: { type: string, example: "KL-01" }
+        name: { type: string, example: "Equipe Oficial 01" }
+        short_name: { type: string, example: "EQ01" }
+        slug: { type: string, example: "equipe-oficial-01" }
+        city: { type: string, nullable: true }
+        country: { type: string, nullable: true }
+        founded_year: { type: integer, nullable: true }
+        status: { $ref: "#/components/schemas/TeamStatus" }
+        is_official: { type: boolean }
+        is_provisional: { type: boolean }
+        official_order: { type: integer, nullable: true }
+        notes: { type: string, nullable: true }
+        metadata_json: { type: string, nullable: true }
+        metadata: { $ref: "#/components/schemas/JsonObjectNullable" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    TeamListItem:
+      allOf:
+        - $ref: "#/components/schemas/Team"
+        - type: object
+          required: [president_person_id, president_name, president_role_title, rosters_count]
+          properties:
+            president_person_id: { type: string, nullable: true }
+            president_name: { type: string, nullable: true }
+            president_role_title: { type: string, nullable: true }
+            rosters_count: { type: integer }
+    TeamPresidentRecord:
+      type: object
+      required: [id, team_id, person_id, role_title, term_start, term_end, is_current, notes, created_at, updated_at]
+      properties:
+        id: { type: string }
+        team_id: { type: string }
+        person_id: { type: string }
+        role_title: { type: string }
+        term_start: { type: string, description: "Data civil YYYY-MM-DD ou ISO-8601." }
+        term_end: { type: string, nullable: true }
+        is_current: { type: boolean }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    TeamPresidentWithPerson:
+      allOf:
+        - $ref: "#/components/schemas/TeamPresidentRecord"
+        - type: object
+          required: [full_name, display_name, nationality]
+          properties:
+            person_code: { type: string, description: "Presente em GET /teams/{id}/presidents e GET /presidents; ausente em GET /teams/{id}." }
+            full_name: { type: string }
+            display_name: { type: string }
+            nationality: { type: string, nullable: true }
+    TeamRosterSummary:
+      allOf:
+        - $ref: "#/components/schemas/Roster"
+        - type: object
+          required: [modality_name, modality_code, season_name, active_athletes_count]
+          properties:
+            modality_name: { type: string }
+            modality_code: { type: string }
+            season_name: { type: string }
+            active_athletes_count: { type: integer }
+    DraftPick:
+      type: object
+      required: [id, draft_event_id, round_number, pick_in_round, overall_pick, original_team_id, current_team_id, selected_athlete_id, status, notes, updated_at]
+      properties:
+        id: { type: string, example: "draft-2027-r1-p01" }
+        draft_event_id: { type: string, example: "draft-2027" }
+        round_number: { type: integer, example: 1 }
+        pick_in_round: { type: integer, example: 1 }
+        overall_pick: { type: integer, example: 1 }
+        original_team_id: { type: string, example: "team-01" }
+        current_team_id: { type: string, example: "team-01" }
+        selected_athlete_id: { type: string, nullable: true }
+        status: { $ref: "#/components/schemas/DraftPickStatus" }
+        notes: { type: string, nullable: true }
+        updated_at: { type: string, format: date-time }
+    TeamDraftPickItem:
+      allOf:
+        - $ref: "#/components/schemas/DraftPick"
+        - type: object
+          required: [draft_year, draft_name]
+          properties:
+            draft_year: { type: integer }
+            draft_name: { type: string }
+    TeamDetail:
+      allOf:
+        - $ref: "#/components/schemas/Team"
+        - type: object
+          required: [presidents, rosters, draft_picks]
+          properties:
+            presidents:
+              type: array
+              items: { $ref: "#/components/schemas/TeamPresidentWithPerson" }
+            rosters:
+              type: array
+              items: { $ref: "#/components/schemas/TeamRosterSummary" }
+            draft_picks:
+              type: array
+              items: { $ref: "#/components/schemas/TeamDraftPickItem" }
+    CreateTeamRequest:
+      type: object
+      required: [code, name, short_name]
+      properties:
+        code: { type: string, minLength: 2, maxLength: 20 }
+        name: { type: string, minLength: 2, maxLength: 120 }
+        short_name: { type: string, minLength: 2, maxLength: 16 }
+        city: { type: string, maxLength: 80, nullable: true }
+        country: { type: string, maxLength: 80, nullable: true }
+        founded_year: { type: integer, minimum: 1900, maximum: 2100, nullable: true }
+        status: { $ref: "#/components/schemas/TeamStatus" }
+        is_official: { type: boolean }
+        is_provisional: { type: boolean }
+        notes: { type: string, maxLength: 800, nullable: true }
+        metadata: { $ref: "#/components/schemas/JsonObjectNullable" }
+    UpdateTeamRequest:
+      type: object
+      properties:
+        code: { type: string, minLength: 2, maxLength: 20 }
+        name: { type: string, minLength: 2, maxLength: 120 }
+        short_name: { type: string, minLength: 2, maxLength: 16 }
+        city: { type: string, maxLength: 80, nullable: true }
+        country: { type: string, maxLength: 80, nullable: true }
+        founded_year: { type: integer, minimum: 1900, maximum: 2100, nullable: true }
+        status: { $ref: "#/components/schemas/TeamStatus" }
+        is_official: { type: boolean }
+        is_provisional: { type: boolean }
+        notes: { type: string, maxLength: 800, nullable: true }
+        metadata: { $ref: "#/components/schemas/JsonObjectNullable" }
+    # --- People ---
+    Person:
+      type: object
+      description: "ATENCAO: retorna document_code e birth_date sem autenticacao. Politica de privacidade/audiencia PENDENTE DE DEFINICAO (C14)."
+      required: [id, person_code, full_name, display_name, birth_date, nationality, document_code, status, is_provisional, metadata_json, metadata, created_at, updated_at]
+      properties:
+        id: { type: string }
+        person_code: { type: string }
+        full_name: { type: string }
+        display_name: { type: string }
+        birth_date: { type: string, nullable: true, description: "Data civil YYYY-MM-DD ou ISO-8601 (PENDENTE politica PII)." }
+        nationality: { type: string, nullable: true }
+        document_code: { type: string, nullable: true, description: "DADO PESSOAL SENSIVEL — politica de acesso PENDENTE DE DEFINICAO." }
+        status: { $ref: "#/components/schemas/PersonStatus" }
+        is_provisional: { type: boolean }
+        metadata_json: { type: string, nullable: true }
+        metadata: { $ref: "#/components/schemas/JsonObjectNullable" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    PersonListItem:
+      allOf:
+        - $ref: "#/components/schemas/Person"
+        - type: object
+          required: [is_athlete, is_current_president]
+          properties:
+            is_athlete: { type: boolean }
+            is_current_president: { type: boolean }
+    RawAthleteProfile:
+      type: object
+      description: "Retornado bruto do SQLite em GET /people/{id}; draft_eligible e integer (0|1) neste sub-objeto (C07)."
+      required: [id, person_id, athlete_code, status, draft_eligible, draft_year, dominant_hand_or_side, bio_notes, created_at, updated_at]
+      properties:
+        id: { type: string }
+        person_id: { type: string }
+        athlete_code: { type: string }
+        status: { $ref: "#/components/schemas/AthleteStatus" }
+        draft_eligible: { type: integer, enum: [0, 1] }
+        draft_year: { type: integer, nullable: true }
+        dominant_hand_or_side: { type: string, nullable: true }
+        bio_notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RawPersonPresidency:
+      type: object
+      description: "Retornado bruto do SQLite em GET /people/{id}; is_current e integer (0|1) neste sub-objeto (C07)."
+      required: [id, team_id, person_id, role_title, term_start, term_end, is_current, notes, created_at, updated_at, team_code, team_name]
+      properties:
+        id: { type: string }
+        team_id: { type: string }
+        person_id: { type: string }
+        role_title: { type: string }
+        term_start: { type: string }
+        term_end: { type: string, nullable: true }
+        is_current: { type: integer, enum: [0, 1] }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        team_code: { type: string }
+        team_name: { type: string }
+    PersonDetail:
+      allOf:
+        - $ref: "#/components/schemas/Person"
+        - type: object
+          required: [athlete_profile, presidencies]
+          properties:
+            athlete_profile:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/RawAthleteProfile"
+            presidencies:
+              type: array
+              items: { $ref: "#/components/schemas/RawPersonPresidency" }
+    CreatePersonRequest:
+      type: object
+      required: [full_name]
+      properties:
+        person_code: { type: string, minLength: 2, maxLength: 40 }
+        full_name: { type: string, minLength: 2, maxLength: 160 }
+        display_name: { type: string, minLength: 2, maxLength: 100 }
+        birth_date: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        nationality: { type: string, maxLength: 80, nullable: true }
+        document_code: { type: string, maxLength: 60, nullable: true }
+        status: { $ref: "#/components/schemas/PersonStatus" }
+        is_provisional: { type: boolean }
+        metadata: { $ref: "#/components/schemas/JsonObjectNullable" }
+    UpdatePersonRequest:
+      type: object
+      properties:
+        person_code: { type: string, minLength: 2, maxLength: 40, description: "Aceito pelo schema Zod mas nao gravado no UPDATE SQL em people.ts." }
+        full_name: { type: string, minLength: 2, maxLength: 160 }
+        display_name: { type: string, minLength: 2, maxLength: 100 }
+        birth_date: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        nationality: { type: string, maxLength: 80, nullable: true }
+        document_code: { type: string, maxLength: 60, nullable: true }
+        status: { $ref: "#/components/schemas/PersonStatus" }
+        is_provisional: { type: boolean }
+        metadata: { $ref: "#/components/schemas/JsonObjectNullable" }
+    # --- Athletes ---
+    Athlete:
+      type: object
+      required: [id, person_id, athlete_code, status, draft_eligible, draft_year, dominant_hand_or_side, bio_notes, created_at, updated_at, person_code, full_name, display_name, birth_date, nationality]
+      properties:
+        id: { type: string }
+        person_id: { type: string }
+        athlete_code: { type: string }
+        status: { $ref: "#/components/schemas/AthleteStatus" }
+        draft_eligible: { type: boolean }
+        draft_year: { type: integer, nullable: true }
+        dominant_hand_or_side: { type: string, nullable: true }
+        bio_notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        person_code: { type: string }
+        full_name: { type: string }
+        display_name: { type: string }
+        birth_date: { type: string, nullable: true }
+        nationality: { type: string, nullable: true }
+    AthleteListItem:
+      allOf:
+        - $ref: "#/components/schemas/Athlete"
+        - type: object
+          required: [active_rosters_count]
+          properties:
+            active_rosters_count: { type: integer }
+    AthleteRosterHistoryItem:
+      type: object
+      description: "Retornado bruto do SQLite em GET /athletes/{id}; is_active e integer (0|1) (C07)."
+      required: [id, roster_id, athlete_id, primary_position_id, secondary_position_id, jersey_number, squad_role, joined_at, left_at, is_active, notes, created_at, updated_at, roster_name, team_code, team_name, modality_code, modality_name, season_year, primary_position_name, primary_position_abbr]
+      properties:
+        id: { type: string }
+        roster_id: { type: string }
+        athlete_id: { type: string }
+        primary_position_id: { type: string, nullable: true }
+        secondary_position_id: { type: string, nullable: true }
+        jersey_number: { type: integer, nullable: true }
+        squad_role: { $ref: "#/components/schemas/SquadRole" }
+        joined_at: { type: string, format: date-time }
+        left_at: { type: string, format: date-time, nullable: true }
+        is_active: { type: integer, enum: [0, 1] }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        roster_name: { type: string }
+        team_code: { type: string }
+        team_name: { type: string }
+        modality_code: { type: string }
+        modality_name: { type: string }
+        season_year: { type: integer }
+        primary_position_name: { type: string, nullable: true }
+        primary_position_abbr: { type: string, nullable: true }
+    RatingSnapshot:
+      type: object
+      required: [id, definition_id, entity_type, entity_id, season_id, modality_id, value, confidence_note, source, recorded_by, recorded_at]
+      properties:
+        id: { type: string }
+        definition_id: { type: string }
+        entity_type: { $ref: "#/components/schemas/RatingScope" }
+        entity_id: { type: string }
+        season_id: { type: string, nullable: true }
+        modality_id: { type: string, nullable: true }
+        value: { type: number, nullable: true }
+        confidence_note: { type: string, nullable: true }
+        source: { $ref: "#/components/schemas/RatingSnapshotSource" }
+        recorded_by: { type: string }
+        recorded_at: { type: string, format: date-time }
+    AthleteRatingSnapshotItem:
+      allOf:
+        - $ref: "#/components/schemas/RatingSnapshot"
+        - type: object
+          required: [definition_code, definition_name]
+          properties:
+            definition_code: { type: string }
+            definition_name: { type: string }
+    AthleteDetail:
+      allOf:
+        - $ref: "#/components/schemas/Athlete"
+        - type: object
+          required: [person_status, roster_history, rating_snapshots]
+          properties:
+            person_status: { $ref: "#/components/schemas/PersonStatus" }
+            roster_history:
+              type: array
+              items: { $ref: "#/components/schemas/AthleteRosterHistoryItem" }
+            rating_snapshots:
+              type: array
+              items: { $ref: "#/components/schemas/AthleteRatingSnapshotItem" }
+    CreateAthleteRequest:
+      type: object
+      description: "Exige person_id existente OU objeto person para criacao atomica (senao 400 PERSON_REQUIRED)."
+      properties:
+        person_id: { type: string, minLength: 1 }
+        person:
+          type: object
+          required: [full_name]
+          properties:
+            full_name: { type: string, minLength: 2, maxLength: 160 }
+            display_name: { type: string, minLength: 2, maxLength: 100 }
+            birth_date: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+            nationality: { type: string, maxLength: 80, nullable: true }
+            document_code: { type: string, maxLength: 60, nullable: true }
+        athlete_code: { type: string, minLength: 2, maxLength: 40 }
+        status: { $ref: "#/components/schemas/AthleteStatus" }
+        draft_eligible: { type: boolean }
+        draft_year: { type: integer, minimum: 2024, maximum: 2100, nullable: true }
+        dominant_hand_or_side: { type: string, maxLength: 40, nullable: true }
+        bio_notes: { type: string, maxLength: 800, nullable: true }
+    UpdateAthleteRequest:
+      type: object
+      properties:
+        status: { $ref: "#/components/schemas/AthleteStatus" }
+        draft_eligible: { type: boolean }
+        draft_year: { type: integer, minimum: 2024, maximum: 2100, nullable: true }
+        dominant_hand_or_side: { type: string, maxLength: 40, nullable: true }
+        bio_notes: { type: string, maxLength: 800, nullable: true }
+    # --- Rosters ---
+    Roster:
+      type: object
+      required: [id, code, team_id, modality_id, season_id, name, status, min_athletes, max_athletes, notes, created_at, updated_at]
+      properties:
+        id: { type: string }
+        code: { type: string }
+        team_id: { type: string }
+        modality_id: { type: string }
+        season_id: { type: string }
+        name: { type: string }
+        status: { $ref: "#/components/schemas/RosterStatus" }
+        min_athletes: { type: integer, nullable: true }
+        max_athletes: { type: integer, nullable: true }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RosterListItem:
+      allOf:
+        - $ref: "#/components/schemas/Roster"
+        - type: object
+          required: [team_code, team_name, team_short_name, modality_code, modality_name, season_code, season_name, season_year, active_athletes_count]
+          properties:
+            team_code: { type: string }
+            team_name: { type: string }
+            team_short_name: { type: string }
+            modality_code: { type: string }
+            modality_name: { type: string }
+            season_code: { type: string }
+            season_name: { type: string }
+            season_year: { type: integer }
+            active_athletes_count: { type: integer }
+    RosterEntry:
+      type: object
+      required: [id, roster_id, athlete_id, primary_position_id, secondary_position_id, jersey_number, squad_role, joined_at, left_at, is_active, notes, created_at, updated_at]
+      properties:
+        id: { type: string }
+        roster_id: { type: string }
+        athlete_id: { type: string }
+        primary_position_id: { type: string, nullable: true }
+        secondary_position_id: { type: string, nullable: true }
+        jersey_number: { type: integer, nullable: true }
+        squad_role: { $ref: "#/components/schemas/SquadRole" }
+        joined_at: { type: string, format: date-time }
+        left_at: { type: string, format: date-time, nullable: true }
+        is_active: { type: boolean }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RosterEntryEnriched:
+      allOf:
+        - $ref: "#/components/schemas/RosterEntry"
+        - type: object
+          required: [athlete_code, athlete_status, athlete_full_name, athlete_name, primary_position_name, primary_position_abbr, secondary_position_name, secondary_position_abbr]
+          properties:
+            athlete_code: { type: string }
+            athlete_status: { $ref: "#/components/schemas/AthleteStatus" }
+            athlete_full_name: { type: string }
+            athlete_name: { type: string }
+            primary_position_name: { type: string, nullable: true }
+            primary_position_abbr: { type: string, nullable: true }
+            secondary_position_name: { type: string, nullable: true }
+            secondary_position_abbr: { type: string, nullable: true }
+    RosterDetail:
+      allOf:
+        - $ref: "#/components/schemas/Roster"
+        - type: object
+          required: [team_code, team_name, modality_code, modality_name, season_code, season_name, entries]
+          properties:
+            team_code: { type: string }
+            team_name: { type: string }
+            modality_code: { type: string }
+            modality_name: { type: string }
+            season_code: { type: string }
+            season_name: { type: string }
+            entries:
+              type: array
+              items: { $ref: "#/components/schemas/RosterEntryEnriched" }
+    CreateRosterRequest:
+      type: object
+      required: [team_id, modality_id, season_id]
+      properties:
+        team_id: { type: string, minLength: 1 }
+        modality_id: { type: string, minLength: 1 }
+        season_id: { type: string, minLength: 1 }
+        name: { type: string, minLength: 2, maxLength: 140 }
+        status: { $ref: "#/components/schemas/RosterStatus" }
+        min_athletes: { type: integer, minimum: 0, maximum: 200, nullable: true }
+        max_athletes: { type: integer, minimum: 0, maximum: 200, nullable: true }
+        notes: { type: string, maxLength: 600, nullable: true }
+    UpdateRosterRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 140 }
+        status: { $ref: "#/components/schemas/RosterStatus" }
+        min_athletes: { type: integer, minimum: 0, maximum: 200, nullable: true }
+        max_athletes: { type: integer, minimum: 0, maximum: 200, nullable: true }
+        notes: { type: string, maxLength: 600, nullable: true }
+    AddRosterEntryRequest:
+      type: object
+      required: [athlete_id]
+      properties:
+        athlete_id: { type: string, minLength: 1 }
+        primary_position_id: { type: string, maxLength: 80, nullable: true }
+        secondary_position_id: { type: string, maxLength: 80, nullable: true }
+        jersey_number: { type: integer, minimum: 0, maximum: 999, nullable: true }
+        squad_role: { $ref: "#/components/schemas/SquadRole" }
+        notes: { type: string, maxLength: 400, nullable: true }
+    UpdateRosterEntryRequest:
+      type: object
+      properties:
+        primary_position_id: { type: string, maxLength: 80, nullable: true }
+        secondary_position_id: { type: string, maxLength: 80, nullable: true }
+        jersey_number: { type: integer, minimum: 0, maximum: 999, nullable: true }
+        squad_role: { $ref: "#/components/schemas/SquadRole" }
+        is_active: { type: boolean }
+        notes: { type: string, maxLength: 400, nullable: true }
+    # --- Presidents ---
+    PresidentListItem:
+      allOf:
+        - $ref: "#/components/schemas/TeamPresidentRecord"
+        - type: object
+          required: [team_code, team_name, person_code, full_name, display_name, nationality]
+          properties:
+            team_code: { type: string }
+            team_name: { type: string }
+            person_code: { type: string }
+            full_name: { type: string }
+            display_name: { type: string }
+            nationality: { type: string, nullable: true }
+    PresidentAssignedItem:
+      allOf:
+        - $ref: "#/components/schemas/TeamPresidentRecord"
+        - type: object
+          required: [team_code, team_name, full_name, display_name]
+          properties:
+            team_code: { type: string }
+            team_name: { type: string }
+            full_name: { type: string }
+            display_name: { type: string }
+    AssignPresidentRequest:
+      type: object
+      required: [team_id]
+      description: "Exige person_id existente OU objeto person (senao 400 PERSON_REQUIRED)."
+      properties:
+        team_id: { type: string, minLength: 1 }
+        person_id: { type: string, minLength: 1 }
+        person:
+          type: object
+          required: [full_name]
+          properties:
+            full_name: { type: string, minLength: 2, maxLength: 160 }
+            display_name: { type: string, minLength: 2, maxLength: 100 }
+            nationality: { type: string, maxLength: 80, nullable: true }
+        role_title: { type: string, minLength: 2, maxLength: 80 }
+        term_start: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        notes: { type: string, maxLength: 400, nullable: true }
+    # --- Draft ---
+    DraftEvent:
+      type: object
+      required: [id, code, year, name, status, rounds_count, modality_id, rule_version_id, scheduled_date, notes, created_at, updated_at]
+      properties:
+        id: { type: string, example: "draft-2027" }
+        code: { type: string, example: "DRAFT-2027" }
+        year: { type: integer, example: 2027 }
+        name: { type: string, example: "Draft Oficial Knight League 2027" }
+        status: { $ref: "#/components/schemas/DraftEventStatus" }
+        rounds_count: { type: integer, nullable: true }
+        modality_id: { type: string, nullable: true }
+        rule_version_id: { type: string, nullable: true }
+        scheduled_date: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DraftEventListItem:
+      allOf:
+        - $ref: "#/components/schemas/DraftEvent"
+        - type: object
+          required: [total_picks, assigned_picks, traded_picks]
+          properties:
+            total_picks: { type: integer }
+            assigned_picks: { type: integer }
+            traded_picks: { type: integer }
+    DraftPickEnriched:
+      allOf:
+        - $ref: "#/components/schemas/DraftPick"
+        - type: object
+          required: [original_team_code, original_team_name, original_team_short, current_team_code, current_team_name, current_team_short, athlete_code, selected_athlete_name, was_traded]
+          properties:
+            original_team_code: { type: string }
+            original_team_name: { type: string }
+            original_team_short: { type: string }
+            current_team_code: { type: string }
+            current_team_name: { type: string }
+            current_team_short: { type: string }
+            athlete_code: { type: string, nullable: true }
+            selected_athlete_name: { type: string, nullable: true }
+            was_traded: { type: boolean }
+    DraftPickUpdated:
+      allOf:
+        - $ref: "#/components/schemas/DraftPick"
+        - type: object
+          required: [original_team_code, original_team_name, current_team_code, current_team_name, selected_athlete_name, was_traded]
+          properties:
+            original_team_code: { type: string }
+            original_team_name: { type: string }
+            current_team_code: { type: string }
+            current_team_name: { type: string }
+            selected_athlete_name: { type: string, nullable: true }
+            was_traded: { type: boolean }
+    UpdateDraftEventRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        status: { $ref: "#/components/schemas/DraftEventStatus" }
+        rounds_count: { type: integer, minimum: 1, maximum: 20, nullable: true }
+        scheduled_date: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        notes: { type: string, maxLength: 600, nullable: true }
+    CreateDraftPickRequest:
+      type: object
+      required: [round_number, pick_in_round, overall_pick, original_team_id]
+      properties:
+        round_number: { type: integer, minimum: 1, maximum: 30 }
+        pick_in_round: { type: integer, minimum: 1, maximum: 100 }
+        overall_pick: { type: integer, minimum: 1, maximum: 3000 }
+        original_team_id: { type: string, minLength: 1 }
+        current_team_id: { type: string, minLength: 1 }
+        notes: { type: string, maxLength: 400, nullable: true }
+    SwapDraftPicksRequest:
+      type: object
+      required: [pick_a_id, pick_b_id]
+      properties:
+        pick_a_id: { type: string, minLength: 1 }
+        pick_b_id: { type: string, minLength: 1 }
+        reason: { type: string, maxLength: 300, nullable: true }
+    UpdateDraftPickRequest:
+      type: object
+      properties:
+        current_team_id: { type: string, minLength: 1 }
+        selected_athlete_id: { type: string, maxLength: 80, nullable: true }
+        status: { $ref: "#/components/schemas/DraftPickStatus" }
+        notes: { type: string, maxLength: 400, nullable: true }
+    # --- Seasons ---
+    Season:
+      type: object
+      required: [id, code, name, year, status, start_date, end_date, notes, created_at, updated_at]
+      properties:
+        id: { type: string, example: "season-2027" }
+        code: { type: string, example: "S2027" }
+        name: { type: string, example: "Temporada 2027" }
+        year: { type: integer, example: 2027 }
+        status: { $ref: "#/components/schemas/SeasonStatus" }
+        start_date: { type: string, nullable: true }
+        end_date: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    SeasonListItem:
+      allOf:
+        - $ref: "#/components/schemas/Season"
+        - type: object
+          required: [competitions_count, rosters_count]
+          properties:
+            competitions_count: { type: integer }
+            rosters_count: { type: integer }
+    CreateSeasonRequest:
+      type: object
+      required: [code, name, year]
+      properties:
+        code: { type: string, minLength: 2, maxLength: 20 }
+        name: { type: string, minLength: 2, maxLength: 100 }
+        year: { type: integer, minimum: 2024, maximum: 2100 }
+        status: { $ref: "#/components/schemas/SeasonStatus" }
+        start_date: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        end_date: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        notes: { type: string, maxLength: 500, nullable: true }
+    UpdateSeasonRequest:
+      type: object
+      additionalProperties: false
+      description: "Schema estrito (.strict()): code e year sao imutaveis e rejeitados com HTTP 400."
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100 }
+        status: { $ref: "#/components/schemas/SeasonStatus" }
+        start_date: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        end_date: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        notes: { type: string, maxLength: 500, nullable: true }
+    # --- Competitions ---
+    Competition:
+      type: object
+      description: "Associacao com QUALIFIER / MAJOR / THE CROWN e criterios de classificacao/chaveamento sao PENDENTES DE DEFINICAO (C12, C13)."
+      required: [id, code, name, modality_id, season_id, rule_version_id, format_type, status, data_origin, description, start_date, end_date, created_at, updated_at]
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        modality_id: { type: string }
+        season_id: { type: string }
+        rule_version_id: { type: string, nullable: true }
+        format_type: { $ref: "#/components/schemas/CompetitionFormat" }
+        status: { $ref: "#/components/schemas/CompetitionStatus" }
+        data_origin: { $ref: "#/components/schemas/CompetitionDataOrigin" }
+        description: { type: string, nullable: true }
+        start_date: { type: string, nullable: true }
+        end_date: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CompetitionListItem:
+      allOf:
+        - $ref: "#/components/schemas/Competition"
+        - type: object
+          required: [modality_code, modality_name, modality_match_format, season_code, season_name, season_year, rule_version_tag, stages_count, matches_count]
+          properties:
+            modality_code: { type: string }
+            modality_name: { type: string }
+            modality_match_format: { $ref: "#/components/schemas/MatchFormat" }
+            season_code: { type: string }
+            season_name: { type: string }
+            season_year: { type: integer }
+            rule_version_tag: { type: string, nullable: true }
+            stages_count: { type: integer }
+            matches_count: { type: integer }
+    CompetitionStage:
+      type: object
+      required: [id, competition_id, stage_order, name, stage_type, status, rules_notes, created_at, updated_at]
+      properties:
+        id: { type: string }
+        competition_id: { type: string }
+        stage_order: { type: integer }
+        name: { type: string }
+        stage_type: { $ref: "#/components/schemas/StageType" }
+        status: { $ref: "#/components/schemas/StageStatus" }
+        rules_notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CompetitionGroup:
+      type: object
+      required: [id, stage_id, code, name, max_teams, standings_rule_json, standings_rule, created_at, updated_at]
+      properties:
+        id: { type: string }
+        stage_id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        max_teams: { type: integer, nullable: true }
+        standings_rule_json: { type: string, nullable: true }
+        standings_rule: { $ref: "#/components/schemas/JsonObjectNullable" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    GroupTeam:
+      type: object
+      required: [id, group_id, team_id, seed, created_at]
+      properties:
+        id: { type: string }
+        group_id: { type: string }
+        team_id: { type: string }
+        seed: { type: integer, nullable: true }
+        created_at: { type: string, format: date-time }
+    GroupTeamEnriched:
+      allOf:
+        - $ref: "#/components/schemas/GroupTeam"
+        - type: object
+          required: [team_code, team_name, short_name]
+          properties:
+            team_code: { type: string }
+            team_name: { type: string }
+            short_name: { type: string }
+    CompetitionGroupWithTeams:
+      allOf:
+        - $ref: "#/components/schemas/CompetitionGroup"
+        - type: object
+          required: [teams]
+          properties:
+            teams:
+              type: array
+              items: { $ref: "#/components/schemas/GroupTeamEnriched" }
+    CompetitionStageWithGroups:
+      allOf:
+        - $ref: "#/components/schemas/CompetitionStage"
+        - type: object
+          required: [groups]
+          properties:
+            groups:
+              type: array
+              items: { $ref: "#/components/schemas/CompetitionGroupWithTeams" }
+    CompetitionDetail:
+      allOf:
+        - $ref: "#/components/schemas/Competition"
+        - type: object
+          required: [modality_code, modality_name, match_format_type, season_code, season_name, season_year, stages, matches]
+          properties:
+            modality_code: { type: string }
+            modality_name: { type: string }
+            match_format_type: { $ref: "#/components/schemas/MatchFormat" }
+            season_code: { type: string }
+            season_name: { type: string }
+            season_year: { type: integer }
+            stages:
+              type: array
+              items: { $ref: "#/components/schemas/CompetitionStageWithGroups" }
+            matches:
+              type: array
+              items: { $ref: "#/components/schemas/CompetitionMatchItem" }
+    CreateCompetitionRequest:
+      type: object
+      required: [code, name, modality_id, season_id]
+      properties:
+        code: { type: string, minLength: 2, maxLength: 40 }
+        name: { type: string, minLength: 2, maxLength: 140 }
+        modality_id: { type: string, minLength: 1 }
+        season_id: { type: string, minLength: 1 }
+        rule_version_id: { type: string, maxLength: 80, nullable: true }
+        format_type: { $ref: "#/components/schemas/CompetitionFormat" }
+        status: { $ref: "#/components/schemas/CompetitionStatus" }
+        description: { type: string, maxLength: 800, nullable: true }
+        start_date: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        end_date: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+    UpdateCompetitionRequest:
+      type: object
+      additionalProperties: false
+      description: "Schema estrito (.strict()): code, modality_id e season_id sao imutaveis e rejeitados com HTTP 400. Evitar rule_version_id vazio '' (achado F2)."
+      properties:
+        name: { type: string, minLength: 2, maxLength: 140 }
+        rule_version_id: { type: string, maxLength: 80, nullable: true }
+        format_type: { $ref: "#/components/schemas/CompetitionFormat" }
+        status: { $ref: "#/components/schemas/CompetitionStatus" }
+        description: { type: string, maxLength: 800, nullable: true }
+        start_date: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        end_date: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+    CreateStageRequest:
+      type: object
+      required: [stage_order, name]
+      properties:
+        stage_order: { type: integer, minimum: 1, maximum: 30 }
+        name: { type: string, minLength: 2, maxLength: 120 }
+        stage_type: { $ref: "#/components/schemas/StageType" }
+        status: { $ref: "#/components/schemas/StageStatus" }
+        rules_notes: { type: string, maxLength: 600, nullable: true }
+    CreateGroupRequest:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 20 }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        max_teams: { type: integer, minimum: 2, maximum: 64, nullable: true }
+        standings_rule: { $ref: "#/components/schemas/JsonObjectNullable" }
+    AddGroupTeamRequest:
+      type: object
+      required: [team_id]
+      properties:
+        team_id: { type: string, minLength: 1 }
+        seed: { type: integer, minimum: 1, maximum: 128, nullable: true }
+    # --- Matches ---
+    MatchRecord:
+      type: object
+      required: [id, match_code, competition_id, stage_id, group_id, modality_id, rule_version_id, round_label, venue, scheduled_at, status, match_format_type, result_payload_json, result_payload, official_winner_team_id, data_source, is_official, notes, created_at, updated_at]
+      properties:
+        id: { type: string }
+        match_code: { type: string }
+        competition_id: { type: string }
+        stage_id: { type: string }
+        group_id: { type: string, nullable: true }
+        modality_id: { type: string }
+        rule_version_id: { type: string, nullable: true }
+        round_label: { type: string, nullable: true }
+        venue: { type: string, nullable: true }
+        scheduled_at: { type: string, nullable: true }
+        status: { $ref: "#/components/schemas/MatchStatus" }
+        match_format_type: { $ref: "#/components/schemas/MatchFormat" }
+        result_payload_json: { type: string, nullable: true }
+        result_payload: { $ref: "#/components/schemas/JsonObjectNullable" }
+        official_winner_team_id: { type: string, nullable: true }
+        data_source: { $ref: "#/components/schemas/OfficialDataSource" }
+        is_official: { type: boolean }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CompetitionMatchItem:
+      allOf:
+        - $ref: "#/components/schemas/MatchRecord"
+        - type: object
+          required: [stage_name, group_name]
+          properties:
+            stage_name: { type: string }
+            group_name: { type: string, nullable: true }
+    MatchParticipant:
+      type: object
+      required: [id, match_id, team_id, athlete_id, side_label, score_summary_json, score_summary, placement, is_winner, created_at, team_code, team_name, team_short, athlete_name]
+      properties:
+        id: { type: string }
+        match_id: { type: string }
+        team_id: { type: string, nullable: true }
+        athlete_id: { type: string, nullable: true }
+        side_label: { type: string }
+        score_summary_json: { type: string, nullable: true }
+        score_summary: { $ref: "#/components/schemas/JsonObjectNullable" }
+        placement: { type: integer, nullable: true }
+        is_winner: { type: boolean, nullable: true }
+        created_at: { type: string, format: date-time }
+        team_code: { type: string, nullable: true }
+        team_name: { type: string, nullable: true }
+        team_short: { type: string, nullable: true }
+        athlete_name: { type: string, nullable: true }
+    MatchListItem:
+      allOf:
+        - $ref: "#/components/schemas/MatchRecord"
+        - type: object
+          required: [competition_code, competition_name, stage_name, group_name, modality_code, modality_name, participants]
+          properties:
+            competition_code: { type: string }
+            competition_name: { type: string }
+            stage_name: { type: string }
+            group_name: { type: string, nullable: true }
+            modality_code: { type: string }
+            modality_name: { type: string }
+            participants:
+              type: array
+              items: { $ref: "#/components/schemas/MatchParticipant" }
+    CreateMatchRequest:
+      type: object
+      required: [competition_id, stage_id]
+      properties:
+        match_code: { type: string, minLength: 2, maxLength: 40 }
+        competition_id: { type: string, minLength: 1 }
+        stage_id: { type: string, minLength: 1 }
+        group_id: { type: string, maxLength: 80, nullable: true }
+        modality_id: { type: string, minLength: 1 }
+        rule_version_id: { type: string, maxLength: 80, nullable: true }
+        round_label: { type: string, maxLength: 60, nullable: true }
+        venue: { type: string, maxLength: 120, nullable: true }
+        scheduled_at: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        match_format_type: { $ref: "#/components/schemas/MatchFormat" }
+        notes: { type: string, maxLength: 600, nullable: true }
+        participants:
+          type: array
+          maxItems: 64
+          items:
+            type: object
+            required: [side_label]
+            properties:
+              team_id: { type: string, maxLength: 80, nullable: true }
+              athlete_id: { type: string, maxLength: 80, nullable: true }
+              side_label: { type: string, minLength: 1, maxLength: 60 }
+              score_summary: { $ref: "#/components/schemas/JsonObjectNullable" }
+              placement: { type: integer, minimum: 1, maximum: 200, nullable: true }
+              is_winner: { type: boolean, nullable: true }
+    RecordMatchResultRequest:
+      type: object
+      required: [result_payload]
+      properties:
+        status: { type: string, enum: [COMPLETED, AWARDED] }
+        result_payload:
+          type: object
+          additionalProperties: true
+        official_winner_team_id: { type: string, maxLength: 80, nullable: true }
+        data_source: { $ref: "#/components/schemas/OfficialDataSource" }
+        notes: { type: string, maxLength: 600, nullable: true }
+        participants_updates:
+          type: array
+          items:
+            type: object
+            required: [participant_id]
+            properties:
+              participant_id: { type: string, minLength: 1 }
+              score_summary: { $ref: "#/components/schemas/JsonObjectNullable" }
+              placement: { type: integer, minimum: 1, maximum: 200, nullable: true }
+              is_winner: { type: boolean, nullable: true }
+    UpdateMatchStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: "#/components/schemas/MatchStatus" }
+        notes: { type: string, maxLength: 400, nullable: true }
+    # --- Game Isolation ---
+    GameSandboxRecord:
+      type: object
+      required: [id, external_match_ref, linked_official_match_id, modality_id, source_system, payload_json, payload, isolation_status, notes, received_at]
+      properties:
+        id: { type: string }
+        external_match_ref: { type: string }
+        linked_official_match_id: { type: string, nullable: true }
+        modality_id: { type: string }
+        source_system: { type: string, example: "KNIGHT_LEAGUE_GAME" }
+        payload_json: { type: string }
+        payload: { $ref: "#/components/schemas/JsonObjectNullable" }
+        isolation_status: { $ref: "#/components/schemas/IsolationStatus" }
+        notes: { type: string, nullable: true }
+        received_at: { type: string, format: date-time }
+    GameSandboxListItem:
+      allOf:
+        - $ref: "#/components/schemas/GameSandboxRecord"
+        - type: object
+          required: [modality_code, modality_name]
+          properties:
+            modality_code: { type: string }
+            modality_name: { type: string }
+    GameSandboxCreated:
+      allOf:
+        - $ref: "#/components/schemas/GameSandboxRecord"
+        - type: object
+          required: [official_match_mutated]
+          properties:
+            official_match_mutated: { type: boolean, example: false }
+    AuditLogBase:
+      type: object
+      required: [id, entity_type, entity_id, action, before_json, after_json, actor, source, reason, created_at]
+      properties:
+        id: { type: string }
+        entity_type: { type: string }
+        entity_id: { type: string }
+        action: { type: string }
+        before_json: { type: string, nullable: true }
+        after_json: { type: string, nullable: true }
+        actor: { type: string }
+        source: { type: string }
+        reason: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+    BlockedAttemptItem:
+      allOf:
+        - $ref: "#/components/schemas/AuditLogBase"
+        - type: object
+          required: [after]
+          description: "Nao retorna before parseado; apenas after (C08)."
+          properties:
+            after: { $ref: "#/components/schemas/JsonObjectNullable" }
+    AuditLogEntry:
+      allOf:
+        - $ref: "#/components/schemas/AuditLogBase"
+        - type: object
+          required: [before, after]
+          properties:
+            before: { $ref: "#/components/schemas/JsonObjectNullable" }
+            after: { $ref: "#/components/schemas/JsonObjectNullable" }
+    GameIsolationListResponse:
+      type: object
+      required: [policy, data, blockedAttempts]
+      properties:
+        policy:
+          type: object
+          required: [officialWriteAllowed, isolationMode, description]
+          properties:
+            officialWriteAllowed: { type: boolean, example: false }
+            isolationMode: { type: string, example: "STRICT_SEPARATE_TABLE" }
+            description: { type: string }
         data:
           type: array
-          items: { type: object }
-        total: { type: integer }
-  responses:
-    BadRequest:
-      description: Erro de validação Zod ou parâmetro inválido
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/ApiError' }
-    ForbiddenGame:
-      description: Escrita bloqueada por origem Knight League Game
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/ApiError' }
-    NotFound:
-      description: Registro não encontrado
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/ApiError' }
-    Conflict:
-      description: Conflito de unicidade, FK ou regra de integridade/travamento
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/ApiError' }
-    Unprocessable:
-      description: Violação de regra de domínio/CHECK
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/ApiError' }
+          items: { $ref: "#/components/schemas/GameSandboxListItem" }
+        blockedAttempts:
+          type: array
+          items: { $ref: "#/components/schemas/BlockedAttemptItem" }
+    SubmitGameRecordRequest:
+      type: object
+      required: [external_match_ref, modality_id, payload]
+      properties:
+        external_match_ref: { type: string, minLength: 1, maxLength: 120 }
+        linked_official_match_id: { type: string, maxLength: 80, nullable: true }
+        modality_id: { type: string, minLength: 1 }
+        payload:
+          type: object
+          additionalProperties: true
+        notes: { type: string, maxLength: 400, nullable: true }
+    # --- Ratings & Stats ---
+    RatingDefinition:
+      type: object
+      required: [id, code, name, modality_id, scope, scale_min, scale_max, formula_status, rule_version_id, description, created_at, updated_at]
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        modality_id: { type: string, nullable: true }
+        scope: { $ref: "#/components/schemas/RatingScope" }
+        scale_min: { type: number, nullable: true }
+        scale_max: { type: number, nullable: true }
+        formula_status: { $ref: "#/components/schemas/RatingFormulaStatus" }
+        rule_version_id: { type: string, nullable: true }
+        description: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RatingDefinitionListItem:
+      allOf:
+        - $ref: "#/components/schemas/RatingDefinition"
+        - type: object
+          required: [modality_code, modality_name, snapshots_count]
+          properties:
+            modality_code: { type: string, nullable: true }
+            modality_name: { type: string, nullable: true }
+            snapshots_count: { type: integer }
+    RatingSnapshotListItem:
+      allOf:
+        - $ref: "#/components/schemas/RatingSnapshot"
+        - type: object
+          required: [definition_code, definition_name, scope]
+          properties:
+            definition_code: { type: string }
+            definition_name: { type: string }
+            scope: { $ref: "#/components/schemas/RatingScope" }
+    StatDefinition:
+      type: object
+      required: [id, code, name, modality_id, entity_scope, unit, data_type, aggregation_type, status, description, created_at, updated_at]
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        modality_id: { type: string }
+        entity_scope: { $ref: "#/components/schemas/StatEntityScope" }
+        unit: { type: string }
+        data_type: { $ref: "#/components/schemas/StatDataType" }
+        aggregation_type: { $ref: "#/components/schemas/StatAggregationType" }
+        status: { $ref: "#/components/schemas/StatMetricStatus" }
+        description: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    StatDefinitionListItem:
+      allOf:
+        - $ref: "#/components/schemas/StatDefinition"
+        - type: object
+          required: [modality_code, modality_name, records_count]
+          properties:
+            modality_code: { type: string }
+            modality_name: { type: string }
+            records_count: { type: integer }
+    StatRecord:
+      type: object
+      required: [id, metric_definition_id, match_id, season_id, entity_type, entity_id, value_numeric, value_text, data_source, recorded_by, recorded_at]
+      properties:
+        id: { type: string }
+        metric_definition_id: { type: string }
+        match_id: { type: string, nullable: true }
+        season_id: { type: string, nullable: true }
+        entity_type: { $ref: "#/components/schemas/RatingScope" }
+        entity_id: { type: string }
+        value_numeric: { type: number, nullable: true }
+        value_text: { type: string, nullable: true }
+        data_source: { $ref: "#/components/schemas/OfficialDataSource" }
+        recorded_by: { type: string }
+        recorded_at: { type: string, format: date-time }
+    StatRecordListItem:
+      allOf:
+        - $ref: "#/components/schemas/StatRecord"
+        - type: object
+          required: [metric_code, metric_name, unit]
+          properties:
+            metric_code: { type: string }
+            metric_name: { type: string }
+            unit: { type: string }
+    CreateRatingDefRequest:
+      type: object
+      required: [code, name, scope]
+      properties:
+        code: { type: string, minLength: 2, maxLength: 40 }
+        name: { type: string, minLength: 2, maxLength: 120 }
+        modality_id: { type: string, maxLength: 80, nullable: true }
+        scope: { $ref: "#/components/schemas/RatingScope" }
+        scale_min: { type: number, nullable: true }
+        scale_max: { type: number, nullable: true }
+        formula_status: { $ref: "#/components/schemas/RatingFormulaStatus" }
+        rule_version_id: { type: string, maxLength: 80, nullable: true }
+        description: { type: string, maxLength: 600, nullable: true }
+    CreateRatingSnapshotRequest:
+      type: object
+      required: [definition_id, entity_type, entity_id]
+      properties:
+        definition_id: { type: string, minLength: 1 }
+        entity_type: { $ref: "#/components/schemas/RatingScope" }
+        entity_id: { type: string, minLength: 1 }
+        season_id: { type: string, maxLength: 80, nullable: true }
+        modality_id: { type: string, maxLength: 80, nullable: true }
+        value: { type: number, nullable: true }
+        confidence_note: { type: string, maxLength: 300, nullable: true }
+        source: { $ref: "#/components/schemas/RatingSnapshotSource" }
+    CreateStatDefRequest:
+      type: object
+      required: [code, name, modality_id, entity_scope, unit]
+      properties:
+        code: { type: string, minLength: 2, maxLength: 40 }
+        name: { type: string, minLength: 2, maxLength: 120 }
+        modality_id: { type: string, minLength: 1 }
+        entity_scope: { $ref: "#/components/schemas/StatEntityScope" }
+        unit: { type: string, minLength: 1, maxLength: 30 }
+        data_type: { $ref: "#/components/schemas/StatDataType" }
+        aggregation_type: { $ref: "#/components/schemas/StatAggregationType" }
+        status: { $ref: "#/components/schemas/StatMetricStatus" }
+        description: { type: string, maxLength: 600, nullable: true }
+    CreateStatRecordRequest:
+      type: object
+      required: [metric_definition_id, entity_type, entity_id]
+      properties:
+        metric_definition_id: { type: string, minLength: 1 }
+        match_id: { type: string, maxLength: 80, nullable: true }
+        season_id: { type: string, maxLength: 80, nullable: true }
+        entity_type: { $ref: "#/components/schemas/RatingScope" }
+        entity_id: { type: string, minLength: 1 }
+        value_numeric: { type: number, nullable: true }
+        value_text: { type: string, maxLength: 120, nullable: true }
+        data_source: { $ref: "#/components/schemas/OfficialDataSource" }
+    # --- Rules ---
+    RuleVersion:
+      type: object
+      required: [id, code, modality_id, competition_id, version_tag, title, summary, status, effective_from, effective_to, rules_payload_json, rules_payload, is_locked, supersedes_version_id, created_by, created_at, updated_at]
+      properties:
+        id: { type: string, example: "rule-core-0-1-0" }
+        code: { type: string, example: "CORE-RULES-0.1.0" }
+        modality_id: { type: string, nullable: true }
+        competition_id: { type: string, nullable: true }
+        version_tag: { type: string, example: "0.1.0-pending" }
+        title: { type: string }
+        summary: { type: string, nullable: true }
+        status: { $ref: "#/components/schemas/RuleVersionStatus" }
+        effective_from: { type: string, nullable: true }
+        effective_to: { type: string, nullable: true }
+        rules_payload_json: { type: string, nullable: true }
+        rules_payload: { $ref: "#/components/schemas/JsonObjectNullable" }
+        is_locked: { type: boolean }
+        supersedes_version_id: { type: string, nullable: true }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RuleVersionListItem:
+      allOf:
+        - $ref: "#/components/schemas/RuleVersion"
+        - type: object
+          required: [modality_code, modality_name]
+          properties:
+            modality_code: { type: string, nullable: true }
+            modality_name: { type: string, nullable: true }
+    CreateRuleVersionRequest:
+      type: object
+      required: [code, version_tag, title]
+      properties:
+        code: { type: string, minLength: 2, maxLength: 50 }
+        modality_id: { type: string, maxLength: 80, nullable: true }
+        competition_id: { type: string, maxLength: 80, nullable: true }
+        version_tag: { type: string, minLength: 1, maxLength: 40 }
+        title: { type: string, minLength: 2, maxLength: 160 }
+        summary: { type: string, maxLength: 800, nullable: true }
+        status: { $ref: "#/components/schemas/RuleVersionStatus" }
+        effective_from: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        effective_to: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        rules_payload: { $ref: "#/components/schemas/JsonObjectNullable" }
+        supersedes_version_id: { type: string, maxLength: 80, nullable: true }
+    UpdateRuleVersionRequest:
+      type: object
+      properties:
+        title: { type: string, minLength: 2, maxLength: 160 }
+        version_tag: { type: string, minLength: 1, maxLength: 40 }
+        summary: { type: string, maxLength: 800, nullable: true }
+        status: { $ref: "#/components/schemas/RuleVersionStatus" }
+        effective_from: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        effective_to: { $ref: "#/components/schemas/IsoDateOrTimestamp", nullable: true }
+        rules_payload: { $ref: "#/components/schemas/JsonObjectNullable" }
+        lock: { type: boolean }
 paths:
   /health:
     get:
-      tags: [Core]
-      summary: Estado do serviço e contagens reais do banco
+      operationId: getHealth
+      tags: ["Saúde"]
+      summary: "Estado do servico e contagens reais do banco"
       responses:
-        '200': { description: OK }
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthResponse" }
   /docs:
     get:
-      tags: [Core]
-      summary: Documentação estruturada em JSON
+      operationId: getApiDocs
+      tags: ["Documentação"]
+      summary: "Catalogo estruturado do modelo de dados e das 65 rotas"
       responses:
-        '200': { description: OK }
-
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocsCatalogResponse" }
   /modalities:
     get:
-      tags: [Modalidades]
-      summary: Lista as 12 modalidades
+      operationId: listModalities
+      tags: ["Modalidades"]
+      summary: "Lista as 12 modalidades e contagens agregadas"
       parameters:
-        - { name: regulation_status, in: query, schema: { $ref: '#/components/schemas/RegulationStatus' } }
+        - { name: regulation_status, in: query, required: false, schema: { $ref: "#/components/schemas/RegulationStatus" } }
       responses:
-        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/GenericListEnvelope' } } } }
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/ModalityListItem" } }
+                  total: { type: integer }
   /modalities/{id}:
     get:
-      tags: [Modalidades]
-      summary: Detalhes da modalidade e suas posições
-      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      operationId: getModality
+      tags: ["Modalidades"]
+      summary: "Detalha modalidade por id ou code incluindo posicoes"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
       responses:
-        '200': { description: OK }
-        '404': { $ref: '#/components/responses/NotFound' }
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ModalityDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
     patch:
-      tags: [Modalidades]
-      summary: Atualiza modalidade
-      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
+      operationId: updateModality
+      tags: ["Modalidades"]
+      summary: "Atualiza modalidade, formato, limites e status"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+        - { $ref: "#/components/parameters/ActorHeader" }
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              properties:
-                name: { type: string }
-                category: { type: string }
-                description: { type: string, nullable: true }
-                match_format_type: { $ref: '#/components/schemas/MatchFormat' }
-                match_format_schema: { type: object, nullable: true }
-                roster_min_size: { type: integer, nullable: true }
-                roster_max_size: { type: integer, nullable: true }
-                regulation_status: { $ref: '#/components/schemas/RegulationStatus' }
-                active_rule_version_id: { type: string, nullable: true }
-                is_provisional: { type: boolean }
+            schema: { $ref: "#/components/schemas/UpdateModalityRequest" }
+            example: { name: "Modalidade 01", match_format_type: "SETS_BASED", roster_min_size: 5, roster_max_size: 12 }
       responses:
-        '200': { description: Atualizada }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '422': { $ref: '#/components/responses/Unprocessable' }
+        "200":
+          description: "Atualizada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Modality" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
   /modalities/{id}/positions:
     get:
-      tags: [Modalidades]
-      summary: Lista posições da modalidade
-      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      operationId: listModalityPositions
+      tags: ["Modalidades"]
+      summary: "Lista posicoes cadastradas para a modalidade"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
       responses:
-        '200': { description: OK }
-        '404': { $ref: '#/components/responses/NotFound' }
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/ModalityPosition" } }
+                  total: { type: integer }
+        "404": { $ref: "#/components/responses/NotFound" }
     post:
-      tags: [Modalidades]
-      summary: Cadastra posição na modalidade
-      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
+      operationId: createModalityPosition
+      tags: ["Modalidades"]
+      summary: "Cadastra posicao especifica da modalidade"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+        - { $ref: "#/components/parameters/ActorHeader" }
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [code, name, abbreviation]
-              properties:
-                code: { type: string }
-                name: { type: string }
-                abbreviation: { type: string }
-                slot_order: { type: integer }
-                is_required: { type: boolean }
-                regulation_status: { type: string, enum: [PENDING, DRAFT, APPROVED] }
-                description: { type: string, nullable: true }
+            schema: { $ref: "#/components/schemas/CreatePositionRequest" }
+            example: { code: "GK", name: "Goleiro", abbreviation: "GOL", slot_order: 1, is_required: true }
       responses:
-        '201': { description: Criada }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
+        "201":
+          description: "Criada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ModalityPosition" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /modalities/{id}/positions/{posId}:
     patch:
-      tags: [Modalidades]
-      summary: Atualiza posição da modalidade
+      operationId: updateModalityPosition
+      tags: ["Modalidades"]
+      summary: "Atualiza posicao existente da modalidade"
       parameters:
-        - { $ref: '#/components/parameters/IdPath' }
+        - { $ref: "#/components/parameters/IdPath" }
         - { name: posId, in: path, required: true, schema: { type: string } }
-        - { $ref: '#/components/parameters/ActorHeader' }
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdatePositionRequest" }
+            example: { name: "Goleiro Titular", is_required: true }
       responses:
-        '200': { description: Atualizada }
-        '404': { $ref: '#/components/responses/NotFound' }
+        "200":
+          description: "Atualizada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ModalityPosition" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
     delete:
-      tags: [Modalidades]
-      summary: Remove posição da modalidade
+      operationId: deleteModalityPosition
+      tags: ["Modalidades"]
+      summary: "Remove posicao sem vinculos em roster_entries (envelope especial sem data)"
       parameters:
-        - { $ref: '#/components/parameters/IdPath' }
+        - { $ref: "#/components/parameters/IdPath" }
         - { name: posId, in: path, required: true, schema: { type: string } }
-        - { $ref: '#/components/parameters/ActorHeader' }
+        - { $ref: "#/components/parameters/ActorHeader" }
       responses:
-        '200': { description: Removida }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
-
+        "200":
+          description: "Removida"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeletePositionResponse" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /teams:
     get:
-      tags: [Equipes]
-      summary: Lista equipes oficiais
+      operationId: listTeams
+      tags: ["Equipes"]
+      summary: "Lista e filtra as 48 equipes oficiais"
       parameters:
-        - { name: search, in: query, schema: { type: string } }
-        - { name: status, in: query, schema: { $ref: '#/components/schemas/TeamStatus' } }
+        - { name: search, in: query, required: false, schema: { type: string } }
+        - { name: status, in: query, required: false, schema: { $ref: "#/components/schemas/TeamStatus" } }
       responses:
-        '200': { description: OK }
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/TeamListItem" } }
+                  total: { type: integer }
     post:
-      tags: [Equipes]
-      summary: Cadastra nova equipe
-      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
+      operationId: createTeam
+      tags: ["Equipes"]
+      summary: "Cadastra nova equipe"
+      parameters:
+        - { $ref: "#/components/parameters/ActorHeader" }
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [code, name, short_name]
-              properties:
-                code: { type: string }
-                name: { type: string }
-                short_name: { type: string }
-                city: { type: string, nullable: true }
-                country: { type: string, nullable: true }
-                founded_year: { type: integer, nullable: true }
-                status: { $ref: '#/components/schemas/TeamStatus' }
-                is_official: { type: boolean }
-                is_provisional: { type: boolean }
-                notes: { type: string, nullable: true }
-                metadata: { type: object, nullable: true }
+            schema: { $ref: "#/components/schemas/CreateTeamRequest" }
+            example: { code: "KL-49", name: "Equipe Exemplo", short_name: "EQX", city: "Sao Paulo", country: "Brasil" }
       responses:
-        '201': { description: Criada }
-        '409': { $ref: '#/components/responses/Conflict' }
+        "201":
+          description: "Criada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Team" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /teams/{id}:
     get:
-      tags: [Equipes]
-      summary: Detalhes da equipe, presidentes, elencos e draft picks
-      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      operationId: getTeam
+      tags: ["Equipes"]
+      summary: "Detalha equipe por id, code ou slug com historico"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
       responses:
-        '200': { description: OK }
-        '404': { $ref: '#/components/responses/NotFound' }
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/TeamDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
     patch:
-      tags: [Equipes]
-      summary: Atualiza dados da equipe
-      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
-      responses:
-        '200': { description: Atualizada }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
-  /teams/{id}/presidents:
-    get:
-      tags: [Equipes]
-      summary: Histórico presidencial da equipe
-      parameters: [{ $ref: '#/components/parameters/IdPath' }]
-      responses:
-        '200': { description: OK }
-  /teams/{id}/rosters:
-    get:
-      tags: [Equipes]
-      summary: Elencos da equipe
-      parameters: [{ $ref: '#/components/parameters/IdPath' }]
-      responses:
-        '200': { description: OK }
-
-  /people:
-    get:
-      tags: [Pessoas]
-      summary: Lista pessoas cadastradas
-      parameters: [{ name: search, in: query, schema: { type: string } }]
-      responses: { '200': { description: OK } }
-    post:
-      tags: [Pessoas]
-      summary: Cadastra pessoa base
-      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
+      operationId: updateTeam
+      tags: ["Equipes"]
+      summary: "Atualiza dados da equipe"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+        - { $ref: "#/components/parameters/ActorHeader" }
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [full_name]
-              properties:
-                person_code: { type: string }
-                full_name: { type: string }
-                display_name: { type: string }
-                birth_date: { type: string, nullable: true }
-                nationality: { type: string, nullable: true }
-                document_code: { type: string, nullable: true }
-                status: { type: string, enum: [ACTIVE, INACTIVE, ARCHIVED] }
-                is_provisional: { type: boolean }
-                metadata: { type: object, nullable: true }
+            schema: { $ref: "#/components/schemas/UpdateTeamRequest" }
+            example: { name: "Equipe Oficial 01", status: "ACTIVE", is_provisional: false }
       responses:
-        '201': { description: Criada }
-        '409': { $ref: '#/components/responses/Conflict' }
+        "200":
+          description: "Atualizada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Team" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /teams/{id}/presidents:
+    get:
+      operationId: listTeamPresidents
+      tags: ["Equipes"]
+      summary: "Lista historico de presidencias da equipe"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/TeamPresidentWithPerson" } }
+                  total: { type: integer }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /teams/{id}/rosters:
+    get:
+      operationId: listTeamRosters
+      tags: ["Equipes"]
+      summary: "Lista elencos da equipe"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/TeamRosterSummary" } }
+                  total: { type: integer }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /people:
+    get:
+      operationId: listPeople
+      tags: ["Pessoas"]
+      summary: "Lista pessoas base cadastradas (expoe document_code; politica PII pendente)"
+      parameters:
+        - { name: search, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/PersonListItem" } }
+                  total: { type: integer }
+    post:
+      operationId: createPerson
+      tags: ["Pessoas"]
+      summary: "Cadastra nova pessoa"
+      parameters:
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreatePersonRequest" }
+            example: { full_name: "Pessoa Exemplo", nationality: "Brasil" }
+      responses:
+        "201":
+          description: "Criada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Person" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /people/{id}:
     get:
-      tags: [Pessoas]
-      summary: Detalhes da pessoa e papéis
-      parameters: [{ $ref: '#/components/parameters/IdPath' }]
-      responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+      operationId: getPerson
+      tags: ["Pessoas"]
+      summary: "Detalha pessoa por id ou person_code (sub-objetos brutos com flags 0|1)"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/PersonDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
     patch:
-      tags: [Pessoas]
-      summary: Atualiza pessoa
-      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '200': { description: Atualizada }, '404': { $ref: '#/components/responses/NotFound' } }
-
+      operationId: updatePerson
+      tags: ["Pessoas"]
+      summary: "Atualiza dados da pessoa"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdatePersonRequest" }
+            example: { display_name: "Pessoa Atualizada", status: "ACTIVE" }
+      responses:
+        "200":
+          description: "Atualizada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Person" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /athletes:
     get:
-      tags: [Atletas]
-      summary: Lista atletas
+      operationId: listAthletes
+      tags: ["Atletas"]
+      summary: "Lista e filtra atletas vinculados a pessoas"
       parameters:
-        - { name: search, in: query, schema: { type: string } }
-        - { name: status, in: query, schema: { $ref: '#/components/schemas/AthleteStatus' } }
-        - { name: draft_eligible, in: query, schema: { type: string } }
-      responses: { '200': { description: OK } }
+        - { name: search, in: query, required: false, schema: { type: string } }
+        - { name: status, in: query, required: false, schema: { $ref: "#/components/schemas/AthleteStatus" } }
+        - { name: draft_eligible, in: query, required: false, schema: { type: string, enum: ["true", "1"] } }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AthleteListItem" } }
+                  total: { type: integer }
     post:
-      tags: [Atletas]
-      summary: Cadastra atleta (person_id ou person inline atômico)
-      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '201': { description: Criado }, '400': { $ref: '#/components/responses/BadRequest' }, '409': { $ref: '#/components/responses/Conflict' } }
+      operationId: createAthlete
+      tags: ["Atletas"]
+      summary: "Cadastra atleta (com person_id ou person inline atomico)"
+      parameters:
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateAthleteRequest" }
+            example: { person: { full_name: "Atleta Exemplo", nationality: "Brasil" }, draft_eligible: true, draft_year: 2027 }
+      responses:
+        "201":
+          description: "Criado"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Athlete" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /athletes/{id}:
     get:
-      tags: [Atletas]
-      summary: Detalhes do atleta, histórico de elencos e ratings
-      parameters: [{ $ref: '#/components/parameters/IdPath' }]
-      responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+      operationId: getAthlete
+      tags: ["Atletas"]
+      summary: "Detalha atleta com historico de elencos (is_active 0|1) e rating_snapshots"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AthleteDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
     patch:
-      tags: [Atletas]
-      summary: Atualiza atleta
-      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '200': { description: Atualizado }, '404': { $ref: '#/components/responses/NotFound' } }
-
+      operationId: updateAthlete
+      tags: ["Atletas"]
+      summary: "Atualiza status, elegibilidade e notas do atleta"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateAthleteRequest" }
+            example: { status: "DRAFT_PROSPECT", draft_eligible: true, draft_year: 2027 }
+      responses:
+        "200":
+          description: "Atualizado"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Athlete" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /rosters:
     get:
-      tags: [Elencos]
-      summary: Lista elencos
+      operationId: listRosters
+      tags: ["Elencos"]
+      summary: "Lista elencos por equipe, modalidade e temporada"
       parameters:
-        - { name: team_id, in: query, schema: { type: string } }
-        - { name: modality_id, in: query, schema: { type: string } }
-        - { name: season_id, in: query, schema: { type: string } }
-      responses: { '200': { description: OK } }
+        - { name: team_id, in: query, required: false, schema: { type: string } }
+        - { name: modality_id, in: query, required: false, schema: { type: string } }
+        - { name: season_id, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/RosterListItem" } }
+                  total: { type: integer }
     post:
-      tags: [Elencos]
-      summary: Cria elenco único (equipe + modalidade + temporada)
-      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '201': { description: Criado }, '409': { $ref: '#/components/responses/Conflict' }, '422': { $ref: '#/components/responses/Unprocessable' } }
+      operationId: createRoster
+      tags: ["Elencos"]
+      summary: "Cria elenco oficial"
+      parameters:
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateRosterRequest" }
+            example: { team_id: "team-01", modality_id: "mod-01", season_id: "season-2027" }
+      responses:
+        "201":
+          description: "Criado"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Roster" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
   /rosters/{id}:
     get:
-      tags: [Elencos]
-      summary: Detalhes do elenco e vínculos
-      parameters: [{ $ref: '#/components/parameters/IdPath' }]
-      responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+      operationId: getRoster
+      tags: ["Elencos"]
+      summary: "Detalha elenco por id ou code com vinculos de atletas"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/RosterDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
     patch:
-      tags: [Elencos]
-      summary: Atualiza elenco
-      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '200': { description: Atualizado }, '422': { $ref: '#/components/responses/Unprocessable' } }
+      operationId: updateRoster
+      tags: ["Elencos"]
+      summary: "Atualiza nome, status, limites e notas do elenco"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateRosterRequest" }
+            example: { status: "SUBMITTED", min_athletes: 5, max_athletes: 15 }
+      responses:
+        "200":
+          description: "Atualizado"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Roster" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
   /rosters/{id}/entries:
     post:
-      tags: [Elencos]
-      summary: Vincula atleta validando posição e duplicidade
-      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '201': { description: Criado }, '409': { $ref: '#/components/responses/Conflict' }, '422': { $ref: '#/components/responses/Unprocessable' } }
+      operationId: addRosterEntry
+      tags: ["Elencos"]
+      summary: "Vincula atleta validando posicao, limite e duplicidade ativa"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddRosterEntryRequest" }
+            example: { athlete_id: "ath-0123456789ab", jersey_number: 10, squad_role: "STARTER" }
+      responses:
+        "201":
+          description: "Criado"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/RosterEntry" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
   /rosters/{id}/entries/{entryId}:
     patch:
-      tags: [Elencos]
-      summary: Atualiza ou desativa vínculo de atleta no elenco
+      operationId: updateRosterEntry
+      tags: ["Elencos"]
+      summary: "Atualiza, desativa ou reativa vinculo (revalida conflito ativo e max_athletes)"
       parameters:
-        - { $ref: '#/components/parameters/IdPath' }
+        - { $ref: "#/components/parameters/IdPath" }
         - { name: entryId, in: path, required: true, schema: { type: string } }
-        - { $ref: '#/components/parameters/ActorHeader' }
-      responses: { '200': { description: Atualizado }, '409': { $ref: '#/components/responses/Conflict' }, '422': { $ref: '#/components/responses/Unprocessable' } }
-
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateRosterEntryRequest" }
+            example: { is_active: true, squad_role: "CAPTAIN", jersey_number: 9 }
+      responses:
+        "200":
+          description: "Atualizado"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/RosterEntry" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
   /presidents:
     get:
-      tags: [Presidentes]
-      summary: Lista presidentes atuais (ou histórico com current=false)
-      parameters: [{ name: current, in: query, schema: { type: string, enum: ['true', 'false'] } }]
-      responses: { '200': { description: OK } }
+      operationId: listPresidents
+      tags: ["Presidentes"]
+      summary: "Lista presidentes atuais ou historico completo (current=false)"
+      parameters:
+        - { name: current, in: query, required: false, schema: { type: string, enum: ["true", "false"] } }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/PresidentListItem" } }
+                  total: { type: integer }
   /presidents/assign:
     post:
-      tags: [Presidentes]
-      summary: Nomeia ou sucede presidente preservando mandato anterior
-      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '201': { description: Nomeado }, '400': { $ref: '#/components/responses/BadRequest' }, '404': { $ref: '#/components/responses/NotFound' } }
-
+      operationId: assignPresident
+      tags: ["Presidentes"]
+      summary: "Nomeia ou sucede presidente preservando mandato anterior"
+      parameters:
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssignPresidentRequest" }
+            example: { team_id: "team-01", person: { full_name: "Presidente Exemplo" }, term_start: "2027-01-10" }
+      responses:
+        "201":
+          description: "Nomeado"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/PresidentAssignedItem" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /draft/events:
     get:
-      tags: [Draft]
-      summary: Lista eventos de Draft
-      responses: { '200': { description: OK } }
+      operationId: listDraftEvents
+      tags: ["Draft"]
+      summary: "Lista eventos de Draft com contagens de picks"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/DraftEventListItem" } }
+                  total: { type: integer }
   /draft/{year}:
     get:
-      tags: [Draft]
-      summary: Consulta evento e ordem das picks (ex. 2027)
+      operationId: getDraftByYear
+      tags: ["Draft"]
+      summary: "Consulta evento e ordem das picks por ano (ex.: 2027)"
       parameters:
         - { name: year, in: path, required: true, schema: { type: integer } }
-        - { name: round, in: query, schema: { type: integer } }
-      responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+        - { name: round, in: query, required: false, schema: { type: integer } }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [event, picks, total_picks]
+                    properties:
+                      event: { $ref: "#/components/schemas/DraftEvent" }
+                      picks: { type: array, items: { $ref: "#/components/schemas/DraftPickEnriched" } }
+                      total_picks: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
     patch:
-      tags: [Draft]
-      summary: Atualiza metadados/status do evento de Draft
+      operationId: updateDraftEvent
+      tags: ["Draft"]
+      summary: "Atualiza metadados e status do evento de Draft"
       parameters:
         - { name: year, in: path, required: true, schema: { type: integer } }
-        - { $ref: '#/components/parameters/ActorHeader' }
-      responses: { '200': { description: Atualizado } }
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateDraftEventRequest" }
+            example: { status: "ORDER_PENDING", rounds_count: 1 }
+      responses:
+        "200":
+          description: "Atualizado"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/DraftEvent" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /draft/{year}/picks:
     post:
-      tags: [Draft]
-      summary: Adiciona nova escolha ao evento de Draft
+      operationId: createDraftPick
+      tags: ["Draft"]
+      summary: "Adiciona escolha ao evento de Draft"
       parameters:
         - { name: year, in: path, required: true, schema: { type: integer } }
-        - { $ref: '#/components/parameters/ActorHeader' }
-      responses: { '201': { description: Criada }, '409': { $ref: '#/components/responses/Conflict' } }
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateDraftPickRequest" }
+            example: { round_number: 2, pick_in_round: 1, overall_pick: 49, original_team_id: "team-01" }
+      responses:
+        "201":
+          description: "Criada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/DraftPick" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /draft/{year}/swap:
     post:
-      tags: [Draft]
-      summary: Permuta current_team_id entre duas picks
+      operationId: swapDraftPicks
+      tags: ["Draft"]
+      summary: "Permuta current_team_id entre duas picks (nao altera status automaticamente; C16)"
       parameters:
         - { name: year, in: path, required: true, schema: { type: integer } }
-        - { $ref: '#/components/parameters/ActorHeader' }
-      responses: { '200': { description: Permutadas } }
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SwapDraftPicksRequest" }
+            example: { pick_a_id: "draft-2027-r1-p01", pick_b_id: "draft-2027-r1-p02", reason: "Ajuste de ordem" }
+      responses:
+        "200":
+          description: "Permutadas"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [pickA, pickB]
+                    properties:
+                      pickA: { $ref: "#/components/schemas/DraftPick" }
+                      pickB: { $ref: "#/components/schemas/DraftPick" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /draft/picks/{pickId}:
     patch:
-      tags: [Draft]
-      summary: Atualiza pick (trade preservando original_team_id ou seleção de atleta)
+      operationId: updateDraftPick
+      tags: ["Draft"]
+      summary: "Registra trade (preservando original_team_id) ou selecao de atleta"
       parameters:
         - { name: pickId, in: path, required: true, schema: { type: string } }
-        - { $ref: '#/components/parameters/ActorHeader' }
-      responses: { '200': { description: Atualizada }, '409': { $ref: '#/components/responses/Conflict' } }
-
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateDraftPickRequest" }
+            example: { current_team_id: "team-05", notes: "Trade registrado" }
+      responses:
+        "200":
+          description: "Atualizada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/DraftPickUpdated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /seasons:
     get:
-      tags: [Temporadas]
-      summary: Lista temporadas
-      responses: { '200': { description: OK } }
+      operationId: listSeasons
+      tags: ["Temporadas"]
+      summary: "Lista temporadas com contagens de competicoes e elencos"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/SeasonListItem" } }
+                  total: { type: integer }
     post:
-      tags: [Temporadas]
-      summary: Cria temporada
-      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '201': { description: Criada }, '409': { $ref: '#/components/responses/Conflict' } }
+      operationId: createSeason
+      tags: ["Temporadas"]
+      summary: "Cria temporada oficial"
+      parameters:
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateSeasonRequest" }
+            example: { code: "S2028", name: "Temporada 2028", year: 2028, status: "PLANNED" }
+      responses:
+        "201":
+          description: "Criada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Season" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /seasons/{id}:
     patch:
-      tags: [Temporadas]
-      summary: Atualiza temporada
-      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '200': { description: Atualizada } }
-
+      operationId: updateSeason
+      tags: ["Temporadas"]
+      summary: "Atualiza temporada (schema estrito; code e year imutaveis)"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateSeasonRequest" }
+            example: { name: "Temporada 2027 Revisada", status: "ACTIVE", start_date: "2027-02-01" }
+      responses:
+        "200":
+          description: "Atualizada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Season" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /competitions:
     get:
-      tags: [Competições]
-      summary: Lista competições
+      operationId: listCompetitions
+      tags: ["Competições"]
+      summary: "Lista competicoes oficiais"
       parameters:
-        - { name: modality_id, in: query, schema: { type: string } }
-        - { name: season_id, in: query, schema: { type: string } }
-      responses: { '200': { description: OK } }
+        - { name: modality_id, in: query, required: false, schema: { type: string } }
+        - { name: season_id, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/CompetitionListItem" } }
+                  total: { type: integer }
     post:
-      tags: [Competições]
-      summary: Cadastra competição oficial
-      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '201': { description: Criada }, '409': { $ref: '#/components/responses/Conflict' } }
+      operationId: createCompetition
+      tags: ["Competições"]
+      summary: "Cadastra competicao oficial"
+      parameters:
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateCompetitionRequest" }
+            example: { code: "CMP-2027-01", name: "Competicao Exemplo 2027", modality_id: "mod-01", season_id: "season-2027", format_type: "PENDING_REGULATION" }
+      responses:
+        "201":
+          description: "Criada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Competition" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /competitions/{id}:
     get:
-      tags: [Competições]
-      summary: Detalhes da competição com fases, grupos, equipes e partidas
-      parameters: [{ $ref: '#/components/parameters/IdPath' }]
-      responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+      operationId: getCompetition
+      tags: ["Competições"]
+      summary: "Detalha competicao por id ou code com fases, grupos, equipes e partidas"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CompetitionDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
     patch:
-      tags: [Competições]
-      summary: Atualiza competição
-      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '200': { description: Atualizada } }
+      operationId: updateCompetition
+      tags: ["Competições"]
+      summary: "Atualiza competicao (schema estrito; code, modality_id e season_id imutaveis)"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateCompetitionRequest" }
+            example: { name: "Competicao Atualizada", status: "SCHEDULED", rule_version_id: "rule-core-0-1-0" }
+      responses:
+        "200":
+          description: "Atualizada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Competition" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /competitions/{id}/stages:
     post:
-      tags: [Competições]
-      summary: Adiciona fase à competição
-      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '201': { description: Criada }, '409': { $ref: '#/components/responses/Conflict' } }
+      operationId: createCompetitionStage
+      tags: ["Competições"]
+      summary: "Adiciona fase a competicao"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateStageRequest" }
+            example: { stage_order: 1, name: "Fase Inicial", stage_type: "CUSTOM_PENDING" }
+      responses:
+        "201":
+          description: "Criada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CompetitionStage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /competitions/stages/{stageId}/groups:
     post:
-      tags: [Competições]
-      summary: Adiciona grupo à fase
+      operationId: createCompetitionGroup
+      tags: ["Competições"]
+      summary: "Adiciona grupo a uma fase"
       parameters:
         - { name: stageId, in: path, required: true, schema: { type: string } }
-        - { $ref: '#/components/parameters/ActorHeader' }
-      responses: { '201': { description: Criado } }
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateGroupRequest" }
+            example: { code: "A", name: "Grupo A", max_teams: 4 }
+      responses:
+        "201":
+          description: "Criado"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CompetitionGroup" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /competitions/groups/{groupId}/teams:
     post:
-      tags: [Competições]
-      summary: Inscreve equipe em grupo
+      operationId: addTeamToGroup
+      tags: ["Competições"]
+      summary: "Inscreve equipe em um grupo"
       parameters:
         - { name: groupId, in: path, required: true, schema: { type: string } }
-        - { $ref: '#/components/parameters/ActorHeader' }
-      responses: { '201': { description: Inscrita }, '422': { $ref: '#/components/responses/Unprocessable' } }
-
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddGroupTeamRequest" }
+            example: { team_id: "team-01", seed: 1 }
+      responses:
+        "201":
+          description: "Inscrita"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/GroupTeam" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
   /matches:
     get:
-      tags: [Partidas]
-      summary: Lista partidas multi-formato e participantes
+      operationId: listMatches
+      tags: ["Partidas"]
+      summary: "Lista partidas multi-formato e participantes"
       parameters:
-        - { name: competition_id, in: query, schema: { type: string } }
-        - { name: modality_id, in: query, schema: { type: string } }
-        - { name: status, in: query, schema: { $ref: '#/components/schemas/MatchStatus' } }
-      responses: { '200': { description: OK } }
+        - { name: competition_id, in: query, required: false, schema: { type: string } }
+        - { name: modality_id, in: query, required: false, schema: { type: string } }
+        - { name: status, in: query, required: false, schema: { $ref: "#/components/schemas/MatchStatus" } }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/MatchListItem" } }
+                  total: { type: integer }
     post:
-      tags: [Partidas]
-      summary: Agenda partida oficial (bloqueia origem Knight League Game)
-      parameters: [{ $ref: '#/components/parameters/ActorHeader' }, { $ref: '#/components/parameters/SourceSystemHeader' }]
-      responses: { '201': { description: Criada }, '403': { $ref: '#/components/responses/ForbiddenGame' }, '422': { $ref: '#/components/responses/Unprocessable' } }
+      operationId: createMatch
+      tags: ["Partidas"]
+      summary: "Agenda partida oficial (bloqueia origem game identificada)"
+      parameters:
+        - { $ref: "#/components/parameters/ActorHeader" }
+        - { $ref: "#/components/parameters/SourceSystemHeader" }
+        - { $ref: "#/components/parameters/OriginSystemHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateMatchRequest" }
+            example: { competition_id: "cmp-0123456789ab", stage_id: "stg-0123456789ab", participants: [{ team_id: "team-01", side_label: "Lado A" }, { team_id: "team-02", side_label: "Lado B" }] }
+      responses:
+        "201":
+          description: "Criada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/MatchRecord" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/ForbiddenGame" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
   /matches/{id}/result:
     post:
-      tags: [Partidas]
-      summary: Registra resultado oficial (bloqueia origem Knight League Game)
+      operationId: recordMatchOfficialResult
+      tags: ["Partidas"]
+      summary: "Registra resultado oficial (bloqueia origem game identificada)"
       parameters:
-        - { $ref: '#/components/parameters/IdPath' }
-        - { $ref: '#/components/parameters/ActorHeader' }
-        - { $ref: '#/components/parameters/SourceSystemHeader' }
-      responses: { '200': { description: Registrado }, '403': { $ref: '#/components/responses/ForbiddenGame' }, '404': { $ref: '#/components/responses/NotFound' } }
+        - { $ref: "#/components/parameters/IdPath" }
+        - { $ref: "#/components/parameters/ActorHeader" }
+        - { $ref: "#/components/parameters/SourceSystemHeader" }
+        - { $ref: "#/components/parameters/OriginSystemHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordMatchResultRequest" }
+            example: { status: "COMPLETED", result_payload: { note: "payload especifico da modalidade" }, official_winner_team_id: "team-01", data_source: "OFFICIAL_MANUAL" }
+      responses:
+        "200":
+          description: "Registrado"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/MatchRecord" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/ForbiddenGame" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /matches/{id}/status:
     patch:
-      tags: [Partidas]
-      summary: Atualiza status oficial da partida (bloqueia origem Knight League Game)
+      operationId: updateMatchStatus
+      tags: ["Partidas"]
+      summary: "Atualiza status oficial da partida (bloqueia origem game identificada)"
       parameters:
-        - { $ref: '#/components/parameters/IdPath' }
-        - { $ref: '#/components/parameters/ActorHeader' }
-        - { $ref: '#/components/parameters/SourceSystemHeader' }
-      responses: { '200': { description: Atualizado }, '403': { $ref: '#/components/responses/ForbiddenGame' } }
-
+        - { $ref: "#/components/parameters/IdPath" }
+        - { $ref: "#/components/parameters/ActorHeader" }
+        - { $ref: "#/components/parameters/SourceSystemHeader" }
+        - { $ref: "#/components/parameters/OriginSystemHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateMatchStatusRequest" }
+            example: { status: "POSTPONED", notes: "Aguardando nova data" }
+      responses:
+        "200":
+          description: "Atualizado"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/MatchRecord" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/ForbiddenGame" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /game-isolation/records:
     get:
-      tags: [Isolamento Game]
-      summary: Lista registros simulados isolados e tentativas bloqueadas
-      responses: { '200': { description: OK } }
+      operationId: listGameIsolationRecords
+      tags: ["Isolamento Game"]
+      summary: "Lista politica, ultimos 100 registros isolados e ultimas 50 tentativas bloqueadas"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GameIsolationListResponse" }
     post:
-      tags: [Isolamento Game]
-      summary: Recebe saída do Knight League Game em tabela isolada
-      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '201': { description: Gravado em sandbox isolado }, '404': { $ref: '#/components/responses/NotFound' } }
-
+      operationId: submitGameIsolationRecord
+      tags: ["Isolamento Game"]
+      summary: "Recebe saida do Knight League Game em tabela isolada (official_match_mutated=false)"
+      parameters:
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SubmitGameRecordRequest" }
+            example: { external_match_ref: "KLG-SIM-001", modality_id: "mod-01", payload: { simulated: true } }
+      responses:
+        "201":
+          description: "Gravado em sandbox isolado"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/GameSandboxCreated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /ratings-stats/ratings/definitions:
     get:
-      tags: [Ratings & Estatísticas]
-      summary: Lista definições de ratings
-      responses: { '200': { description: OK } }
+      operationId: listRatingDefinitions
+      tags: ["Ratings & Estatísticas"]
+      summary: "Lista definicoes de ratings com snapshots_count"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/RatingDefinitionListItem" } }
+                  total: { type: integer }
     post:
-      tags: [Ratings & Estatísticas]
-      summary: Cria definição de rating
-      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '201': { description: Criada }, '422': { $ref: '#/components/responses/Unprocessable' } }
+      operationId: createRatingDefinition
+      tags: ["Ratings & Estatísticas"]
+      summary: "Cria definicao de rating validando modality_id e rule_version_id"
+      parameters:
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateRatingDefRequest" }
+            example: { code: "RDEF-EX", name: "Rating Exemplo", modality_id: "MOD-01", rule_version_id: "CORE-RULES-0.1.0", scope: "TEAM", scale_min: 0, scale_max: 100 }
+      responses:
+        "201":
+          description: "Criada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/RatingDefinition" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
   /ratings-stats/ratings/snapshots:
     get:
-      tags: [Ratings & Estatísticas]
-      summary: Lista snapshots de rating (limite 200)
-      responses: { '200': { description: OK } }
+      operationId: listRatingSnapshots
+      tags: ["Ratings & Estatísticas"]
+      summary: "Lista ultimos 200 snapshots oficiais de rating (sem paginacao)"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/RatingSnapshotListItem" } }
+                  total: { type: integer }
     post:
-      tags: [Ratings & Estatísticas]
-      summary: Registra snapshot oficial de rating (bloqueia origem Game)
-      parameters: [{ $ref: '#/components/parameters/ActorHeader' }, { $ref: '#/components/parameters/SourceSystemHeader' }]
-      responses: { '201': { description: Criado }, '403': { $ref: '#/components/responses/ForbiddenGame' }, '422': { $ref: '#/components/responses/Unprocessable' } }
+      operationId: createRatingSnapshot
+      tags: ["Ratings & Estatísticas"]
+      summary: "Registra snapshot oficial de rating (bloqueia origem game identificada)"
+      parameters:
+        - { $ref: "#/components/parameters/ActorHeader" }
+        - { $ref: "#/components/parameters/SourceSystemHeader" }
+        - { $ref: "#/components/parameters/OriginSystemHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateRatingSnapshotRequest" }
+            example: { definition_id: "rdef-0123456789ab", entity_type: "TEAM", entity_id: "team-01", season_id: "S2027", modality_id: "MOD-01", value: 85 }
+      responses:
+        "201":
+          description: "Criado"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/RatingSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/ForbiddenGame" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
   /ratings-stats/stats/definitions:
     get:
-      tags: [Ratings & Estatísticas]
-      summary: Lista definições de métricas estatísticas
-      responses: { '200': { description: OK } }
+      operationId: listStatDefinitions
+      tags: ["Ratings & Estatísticas"]
+      summary: "Lista definicoes de metricas estatisticas com records_count"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/StatDefinitionListItem" } }
+                  total: { type: integer }
     post:
-      tags: [Ratings & Estatísticas]
-      summary: Cria definição de métrica estatística
-      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '201': { description: Criada } }
+      operationId: createStatDefinition
+      tags: ["Ratings & Estatísticas"]
+      summary: "Cria definicao de metrica estatistica"
+      parameters:
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateStatDefRequest" }
+            example: { code: "STAT-EX", name: "Metrica Exemplo", modality_id: "MOD-01", entity_scope: "TEAM", unit: "pts" }
+      responses:
+        "201":
+          description: "Criada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/StatDefinition" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /ratings-stats/stats/records:
     get:
-      tags: [Ratings & Estatísticas]
-      summary: Lista registros oficiais de estatísticas (limite 200)
-      responses: { '200': { description: OK } }
+      operationId: listStatRecords
+      tags: ["Ratings & Estatísticas"]
+      summary: "Lista ultimos 200 registros oficiais de estatisticas (sem paginacao)"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/StatRecordListItem" } }
+                  total: { type: integer }
     post:
-      tags: [Ratings & Estatísticas]
-      summary: Registra estatística oficial (bloqueia origem Game)
-      parameters: [{ $ref: '#/components/parameters/ActorHeader' }, { $ref: '#/components/parameters/SourceSystemHeader' }]
-      responses: { '201': { description: Criado }, '403': { $ref: '#/components/responses/ForbiddenGame' }, '422': { $ref: '#/components/responses/Unprocessable' } }
-
+      operationId: createStatRecord
+      tags: ["Ratings & Estatísticas"]
+      summary: "Registra estatistica oficial (bloqueia origem game identificada; aceita apenas ATHLETE|TEAM)"
+      parameters:
+        - { $ref: "#/components/parameters/ActorHeader" }
+        - { $ref: "#/components/parameters/SourceSystemHeader" }
+        - { $ref: "#/components/parameters/OriginSystemHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateStatRecordRequest" }
+            example: { metric_definition_id: "sdef-0123456789ab", season_id: "S2027", entity_type: "TEAM", entity_id: "team-01", value_numeric: 12 }
+      responses:
+        "201":
+          description: "Criado"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/StatRecord" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/ForbiddenGame" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
   /rules:
     get:
-      tags: [Regras & Auditoria]
-      summary: Lista versões de regras
-      parameters: [{ name: modality_id, in: query, schema: { type: string } }]
-      responses: { '200': { description: OK } }
+      operationId: listRuleVersions
+      tags: ["Regras & Auditoria"]
+      summary: "Lista versoes de regras"
+      parameters:
+        - { name: modality_id, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/RuleVersionListItem" } }
+                  total: { type: integer }
     post:
-      tags: [Regras & Auditoria]
-      summary: Cria nova versão de regra (trava automaticamente se status=ACTIVE)
-      parameters: [{ $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '201': { description: Criada }, '404': { $ref: '#/components/responses/NotFound' } }
+      operationId: createRuleVersion
+      tags: ["Regras & Auditoria"]
+      summary: "Cria nova versao de regra (trava automaticamente se status=ACTIVE)"
+      parameters:
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateRuleVersionRequest" }
+            example: { code: "MOD01-V1", modality_id: "mod-01", version_tag: "1.0.0", title: "Regra Exemplo", status: "DRAFT" }
+      responses:
+        "201":
+          description: "Criada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/RuleVersion" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /rules/{id}:
     patch:
-      tags: [Regras & Auditoria]
-      summary: Atualiza versão de regra não travada (409 se is_locked=1)
-      parameters: [{ $ref: '#/components/parameters/IdPath' }, { $ref: '#/components/parameters/ActorHeader' }]
-      responses: { '200': { description: Atualizada }, '409': { $ref: '#/components/responses/Conflict' } }
+      operationId: updateRuleVersion
+      tags: ["Regras & Auditoria"]
+      summary: "Atualiza ou trava versao de regra (trigger bloqueia alteracoes estruturais se travada)"
+      parameters:
+        - { $ref: "#/components/parameters/IdPath" }
+        - { $ref: "#/components/parameters/ActorHeader" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateRuleVersionRequest" }
+            example: { summary: "Revisao editorial", lock: true }
+      responses:
+        "200":
+          description: "Atualizada"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/RuleVersion" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /rules/audit-log:
     get:
-      tags: [Regras & Auditoria]
-      summary: Consulta trilha de auditoria imutável
+      operationId: listAuditLog
+      tags: ["Regras & Auditoria"]
+      summary: "Consulta trilha imutavel de auditoria (limit 1..300, padrao 80, sem cursor)"
       parameters:
-        - { name: entity_type, in: query, schema: { type: string } }
-        - { name: action, in: query, schema: { type: string } }
-        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 300, default: 80 } }
-      responses: { '200': { description: OK } }
+        - { name: entity_type, in: query, required: false, schema: { type: string } }
+        - { name: action, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 300, default: 80 } }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AuditLogEntry" } }
+                  total: { type: integer }

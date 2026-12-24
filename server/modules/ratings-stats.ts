@@ -90,6 +90,24 @@ export function createRatingsStatsRouter(db: KnightDb): Router {
           throw new ApiError(422, 'INVALID_SCALE', 'scale_min deve ser menor que scale_max.');
         }
 
+        let canonicalModalityId: string | null = null;
+        if (body.modality_id) {
+          const mod = db
+            .prepare('SELECT id FROM modalities WHERE id = ? OR code = ?')
+            .get(body.modality_id, body.modality_id) as { id: string } | undefined;
+          if (!mod) throw new ApiError(404, 'MODALITY_NOT_FOUND', 'Modalidade nao encontrada.');
+          canonicalModalityId = mod.id;
+        }
+
+        let canonicalRuleVersionId: string | null = null;
+        if (body.rule_version_id) {
+          const rule = db
+            .prepare('SELECT id FROM rule_versions WHERE id = ? OR code = ?')
+            .get(body.rule_version_id, body.rule_version_id) as { id: string } | undefined;
+          if (!rule) throw new ApiError(404, 'RULE_VERSION_NOT_FOUND', 'Versao de regras nao encontrada.');
+          canonicalRuleVersionId = rule.id;
+        }
+
         const id = createId('rdef');
         const ts = nowIso();
         db.prepare(
@@ -101,12 +119,12 @@ export function createRatingsStatsRouter(db: KnightDb): Router {
           id,
           body.code.toUpperCase(),
           body.name,
-          body.modality_id ?? null,
+          canonicalModalityId,
           body.scope,
           body.scale_min ?? null,
           body.scale_max ?? null,
           body.formula_status ?? 'PENDING_DEFINITION',
-          body.rule_version_id ?? null,
+          canonicalRuleVersionId,
           body.description ?? null,
           ts,
           ts
@@ -180,6 +198,24 @@ export function createRatingsStatsRouter(db: KnightDb): Router {
           }
         }
 
+        let canonicalSeasonId: string | null = null;
+        if (body.season_id) {
+          const season = db
+            .prepare('SELECT id FROM seasons WHERE id = ? OR code = ?')
+            .get(body.season_id, body.season_id) as { id: string } | undefined;
+          if (!season) throw new ApiError(404, 'SEASON_NOT_FOUND', 'Temporada nao encontrada.');
+          canonicalSeasonId = season.id;
+        }
+
+        let canonicalModalityId: string | null = null;
+        if (body.modality_id) {
+          const mod = db
+            .prepare('SELECT id FROM modalities WHERE id = ? OR code = ?')
+            .get(body.modality_id, body.modality_id) as { id: string } | undefined;
+          if (!mod) throw new ApiError(404, 'MODALITY_NOT_FOUND', 'Modalidade nao encontrada.');
+          canonicalModalityId = mod.id;
+        }
+
         const id = createId('rsnp');
         db.prepare(
           `INSERT INTO rating_snapshots (
@@ -191,8 +227,8 @@ export function createRatingsStatsRouter(db: KnightDb): Router {
           def.id,
           body.entity_type,
           body.entity_id,
-          body.season_id ?? null,
-          body.modality_id ?? null,
+          canonicalSeasonId,
+          canonicalModalityId,
           body.value ?? null,
           body.confidence_note ?? null,
           body.source ?? 'MANUAL_APPROVED',
@@ -324,6 +360,24 @@ export function createRatingsStatsRouter(db: KnightDb): Router {
           throw new ApiError(422, 'STAT_VALUE_REQUIRED', 'Informe value_numeric ou value_text.');
         }
 
+        let canonicalMatchId: string | null = null;
+        if (body.match_id) {
+          const match = db
+            .prepare('SELECT id FROM matches WHERE id = ? OR match_code = ?')
+            .get(body.match_id, body.match_id) as { id: string } | undefined;
+          if (!match) throw new ApiError(404, 'MATCH_NOT_FOUND', 'Partida nao encontrada.');
+          canonicalMatchId = match.id;
+        }
+
+        let canonicalSeasonId: string | null = null;
+        if (body.season_id) {
+          const season = db
+            .prepare('SELECT id FROM seasons WHERE id = ? OR code = ?')
+            .get(body.season_id, body.season_id) as { id: string } | undefined;
+          if (!season) throw new ApiError(404, 'SEASON_NOT_FOUND', 'Temporada nao encontrada.');
+          canonicalSeasonId = season.id;
+        }
+
         const id = createId('srec');
         db.prepare(
           `INSERT INTO stat_records (
@@ -333,8 +387,8 @@ export function createRatingsStatsRouter(db: KnightDb): Router {
         ).run(
           id,
           body.metric_definition_id,
-          body.match_id ?? null,
-          body.season_id ?? null,
+          canonicalMatchId,
+          canonicalSeasonId,
           body.entity_type,
           body.entity_id,
           body.value_numeric ?? null,

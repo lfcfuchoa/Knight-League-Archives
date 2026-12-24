@@ -530,6 +530,21 @@ CREATE INDEX IF NOT EXISTS idx_audit_entity ON entity_audit_log(entity_type, ent
 CREATE INDEX IF NOT EXISTS idx_audit_created_at ON entity_audit_log(created_at DESC);
 `;
 
+export const SECURITY_MIGRATION_VERSION = '1.0.1-security-triggers';
+
+const SECURITY_MIGRATION_SQL = `
+CREATE TRIGGER IF NOT EXISTS trg_match_competition_modality_update
+BEFORE UPDATE ON matches
+WHEN NEW.competition_id != OLD.competition_id OR NEW.modality_id != OLD.modality_id
+BEGIN
+  SELECT RAISE(ABORT, 'MATCH_MODALITY_MISMATCH: modalidade da partida difere da competicao')
+  WHERE NOT EXISTS (
+    SELECT 1 FROM competitions c
+    WHERE c.id = NEW.competition_id AND c.modality_id = NEW.modality_id
+  );
+END;
+`;
+
 export function initializeSchema(db: KnightDb): void {
   db.exec(SCHEMA_SQL);
   const existing = db
@@ -542,6 +557,21 @@ export function initializeSchema(db: KnightDb): void {
     ).run(
       SCHEMA_VERSION,
       'Schema inicial Knight League Core (12 modalidades, 48 equipes, pessoas, atletas, elencos, presidentes, draft 2027, competicoes, partidas multi-formato, ratings/stats e auditoria)',
+      new Date().toISOString()
+    );
+  }
+
+  db.exec(SECURITY_MIGRATION_SQL);
+  const existingSec = db
+    .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+    .get(SECURITY_MIGRATION_VERSION) as { version: string } | undefined;
+
+  if (!existingSec) {
+    db.prepare(
+      'INSERT INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)'
+    ).run(
+      SECURITY_MIGRATION_VERSION,
+      'Migracao aditiva e reversivel: trigger BEFORE UPDATE trg_match_competition_modality_update garantindo consistencia entre partida e competicao',
       new Date().toISOString()
     );
   }

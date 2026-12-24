@@ -1,11 +1,23 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import type { KnightDb } from '../db/connection.ts';
 import { SCHEMA_VERSION } from '../db/schema.ts';
 
-export function createHealthRouter(db: KnightDb): Router {
+export function createHealthRouter(
+  db: KnightDb,
+  canViewDetails: (req: Request) => boolean = () => false
+): Router {
   const router = Router();
 
-  router.get('/', (_req, res) => {
+  router.get('/', (req, res) => {
+    if (!canViewDetails(req)) {
+      res.json({
+        service: 'Knight League Core API',
+        status: 'ok',
+        timestamp: new Date().toISOString(),
+      });
+      return;
+    }
+
     const count = (table: string): number =>
       (db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c: number }).c;
 

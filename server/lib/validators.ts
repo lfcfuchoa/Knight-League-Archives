@@ -123,9 +123,8 @@ export function isKnightLeagueGameSource(req: Request, body?: Record<string, unk
 }
 
 export function getActor(req: Request): string {
-  const header = req.header('x-actor');
-  if (header && header.trim().length > 0 && header.trim().length <= 80) {
-    return header.trim();
+  if (req.auth?.subject) {
+    return req.auth.displayActor || req.auth.subject;
   }
-  return 'api_client';
+  return 'unauthenticated';
 }

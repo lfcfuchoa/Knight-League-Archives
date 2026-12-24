@@ -6,35 +6,1186 @@
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
+  --radius: 0.625rem;
+  --background: oklch(14.5% 0.008 265);
+  --foreground: oklch(95% 0.004 265);
+  --card: oklch(18.5% 0.009 265);
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--card-foreground);
+  --primary: oklch(76% 0.12 80);
+  --primary-foreground: oklch(14% 0.015 80);
+  --muted: oklch(22% 0.008 265);
+  --muted-foreground: oklch(68% 0.01 265);
+  --border: oklch(30% 0.008 265);
+
+  /* Superficies institucionais e 3 identidades competitivas oficiais */
+  --institutional-surface: oklch(12% 0.006 265);
+  --institutional-line: oklch(95% 0.004 265 / 0.08);
+  --qualifier-surface: oklch(20% 0 0);
+  --qualifier-accent: oklch(90% 0 0);
+  --qualifier-border: oklch(55% 0 0);
+  --qualifier-gradient: linear-gradient(135deg, oklch(27% 0 0), oklch(13% 0 0));
+  --major-surface: oklch(21% 0.045 330);
+  --major-red: oklch(40% 0.135 25);
+  --major-purple: oklch(30% 0.1 300);
+  --competition-gold: oklch(77% 0.12 80);
+  --major-gradient: linear-gradient(125deg, var(--major-red), var(--major-purple));
+  --crown-surface: oklch(17% 0.02 80);
+  --crown-gradient: linear-gradient(135deg, oklch(27% 0.05 80), oklch(12% 0.008 80));
+
+  --competition-surface: var(--card);
+  --competition-accent: var(--primary);
+  --competition-border: var(--border);
+  --competition-gradient: var(--crown-gradient);
+}
+
+[data-competition="qualifier"] {
+  --competition-surface: var(--qualifier-surface);
+  --competition-accent: var(--qualifier-accent);
+  --competition-border: var(--qualifier-border);
+  --competition-gradient: var(--qualifier-gradient);
+}
+
+[data-competition="major"] {
+  --competition-surface: var(--major-surface);
+  --competition-accent: var(--competition-gold);
+  --competition-border: var(--competition-gold);
+  --competition-gradient: var(--major-gradient);
+}
+
+[data-competition="the-crown"] {
+  --competition-surface: var(--crown-surface);
+  --competition-accent: var(--competition-gold);
+  --competition-border: var(--competition-gold);
+  --competition-gradient: var(--crown-gradient);
 }
 
 html,
 body {
+  margin: 0;
   font-family: var(--font-sans);
-  background-color: #f6f8fa;
-  color: #0f172a;
+  font-size: 14px;
+  line-height: 1.6;
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+a,
+button {
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.15;
+  text-wrap: balance;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle custom scrollbars for data tables */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+/* Shell */
+.app-layout {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  min-height: 100vh;
 }
 
-::-webkit-scrollbar-track {
+.mobile-backdrop {
+  display: none;
+}
+
+.league-sidebar {
+  background: var(--institutional-surface);
+  border-right: 1px solid var(--institutional-line);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding: 34px 18px 24px;
+  position: sticky;
+  top: 0;
+  overflow-y: auto;
+}
+
+.institutional-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 8px 36px;
+}
+
+.institutional-brand img {
+  object-fit: contain;
+  width: 42px;
+  height: 52px;
+  flex-shrink: 0;
+}
+
+.brand-fallback {
+  width: 42px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--primary);
+  border-radius: 5px;
+  color: var(--primary);
+  font-weight: 700;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.institutional-brand span {
+  letter-spacing: 1px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.05;
+}
+
+.institutional-brand small {
+  display: block;
+  letter-spacing: 2px;
+  color: var(--muted-foreground);
+  margin-top: 8px;
+  font-size: 8px;
+  font-weight: 600;
+}
+
+.sidebar-label,
+.eyebrow {
+  letter-spacing: 2px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.sidebar-label {
+  color: var(--muted-foreground);
+  margin-bottom: 14px;
+  padding: 0 13px;
+}
+
+.league-sidebar nav {
+  display: grid;
+  gap: 4px;
+}
+
+.league-sidebar nav a {
+  color: var(--muted-foreground);
+  border: 1px solid transparent;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 13px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.league-sidebar nav a:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.league-sidebar nav a.nav-active {
+  background: color-mix(in oklch, var(--primary) 9%, transparent);
+  border-color: color-mix(in oklch, var(--primary) 24%, transparent);
+  color: var(--primary);
+}
+
+.league-sidebar nav small {
+  color: var(--primary);
+  margin-left: auto;
+  font-size: 10px;
+  font-family: var(--font-mono);
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  padding: 35px 10px 0;
+}
+
+.sidebar-footer .eyebrow {
+  color: var(--primary);
+  letter-spacing: 1px;
+  font-size: 7px;
+  display: block;
+}
+
+.sidebar-footer p {
+  color: var(--muted-foreground);
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.app-content {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.league-topbar {
+  border-bottom: 1px solid var(--institutional-line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  height: 79px;
+  padding: 0 40px;
+  background: var(--background);
+}
+
+.topbar-leading {
+  letter-spacing: 1.5px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.topbar-slash {
+  color: var(--primary);
+  margin: 0 13px;
+}
+
+.topbar-subtitle {
+  color: var(--muted-foreground);
+}
+
+.topbar-draft {
+  color: var(--primary);
+  letter-spacing: 1px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.topbar-draft:hover {
+  opacity: 0.82;
+}
+
+.menu-toggle {
+  color: var(--foreground);
   background: transparent;
+  border: 0;
+  padding: 6px;
+  display: none;
+  cursor: pointer;
 }
 
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+.league-main {
+  max-width: 1500px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 44px 40px 50px;
+  flex: 1;
+}
+
+.league-footer {
+  border-top: 1px solid var(--institutional-line);
+  color: var(--muted-foreground);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 40px;
+  padding: 22px 0;
+  font-size: 10px;
+}
+
+.league-footer > span:first-child {
+  letter-spacing: 2px;
+  font-weight: 700;
+}
+
+/* Dashboard */
+.dashboard-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  margin-bottom: 31px;
+}
+
+.dashboard-heading .eyebrow,
+.page-eyebrow {
+  color: var(--primary);
+  margin-bottom: 13px;
+}
+
+.dashboard-heading h1 {
+  letter-spacing: -1.5px;
+  font-size: clamp(30px, 3.15vw, 46px);
+  font-weight: 700;
+}
+
+.dashboard-heading h1 span {
+  color: var(--primary);
+}
+
+.dashboard-heading p:not(.eyebrow),
+.page-description {
+  color: var(--muted-foreground);
+  margin-top: 12px;
+}
+
+.institutional-tag {
+  letter-spacing: 1px;
+  border: 1px solid var(--border);
+  color: var(--muted-foreground);
+  white-space: nowrap;
   border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  font-size: 9px;
+  font-weight: 600;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+.overview-stats {
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 6px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 43px;
+}
+
+.overview-stats a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 15px;
+  padding: 24px 22px;
+}
+
+.overview-stats a:hover {
+  background: color-mix(in oklch, var(--foreground) 3%, transparent);
+}
+
+.overview-stats a + a {
+  border-left: 1px solid var(--border);
+}
+
+.overview-stats svg {
+  color: var(--primary);
+}
+
+.overview-stats strong {
+  font-size: 28px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+}
+
+.overview-stats strong span {
+  color: var(--foreground);
+  margin-left: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  font-family: var(--font-sans);
+}
+
+.overview-stats p {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+  margin: 34px 0 22px;
+}
+
+.section-heading .eyebrow {
+  color: var(--muted-foreground);
+  font-size: 9px;
+}
+
+.section-heading h2 {
+  letter-spacing: -0.6px;
+  margin-top: 9px;
+  font-size: 25px;
+  font-weight: 700;
+}
+
+.section-heading > a {
+  color: var(--muted-foreground);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.section-heading > a:hover {
+  color: var(--primary);
+}
+
+/* Competition Cards */
+.competition-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.competition-card {
+  isolation: isolate;
+  border: 1px solid color-mix(in oklch, var(--competition-border) 45%, transparent);
+  background: var(--competition-gradient);
+  border-radius: 7px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 430px;
+  padding: 23px;
+}
+
+.competition-card:hover {
+  border-color: var(--competition-accent);
+  transform: translateY(-4px);
+}
+
+.card-backdrop {
+  object-fit: cover;
+  opacity: 0.38;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+}
+
+.competition-card::after {
+  content: "";
+  background: linear-gradient(to bottom, transparent 25%, var(--competition-surface) 87%);
+  z-index: -1;
+  position: absolute;
+  inset: 0;
+}
+
+.card-top {
+  color: var(--competition-accent);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.card-top .eyebrow {
+  letter-spacing: 1.4px;
+  font-size: 8px;
+}
+
+.competition-wordmark {
+  object-fit: contain;
+  width: 150px;
+  height: 65px;
+  position: absolute;
+  top: 59px;
+  left: 21px;
+}
+
+.card-trophy {
+  object-fit: contain;
+  width: 115px;
+  height: 205px;
+  filter: drop-shadow(0 10px 15px var(--institutional-surface));
+  margin: 54px 0 -4px auto;
+}
+
+.card-copy {
+  margin-top: auto;
+}
+
+.card-copy .eyebrow {
+  color: var(--competition-accent);
+  font-size: 8px;
+}
+
+.card-copy h3 {
+  letter-spacing: -0.8px;
+  margin: 8px 0;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.card-copy p {
+  color: var(--muted-foreground);
+  max-width: 230px;
+  min-height: 36px;
+  font-size: 11px;
+}
+
+.card-action {
+  border-top: 1px solid color-mix(in oklch, var(--competition-border) 25%, transparent);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--competition-accent);
+  margin-top: 17px;
+  padding-top: 14px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* Draft Feature */
+.draft-feature {
+  border: 1px solid color-mix(in oklch, var(--primary) 27%, transparent);
+  background: linear-gradient(120deg, var(--card), var(--institutional-surface));
+  border-radius: 6px;
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 25px;
+  padding: 28px;
+  margin-top: 31px;
+}
+
+.draft-emblem {
+  color: var(--primary);
+}
+
+.draft-feature .eyebrow {
+  color: var(--primary);
+  font-size: 8px;
+}
+
+.draft-feature h2 {
+  margin: 8px 0;
+  font-size: 32px;
+  font-weight: 700;
+}
+
+.draft-feature h2 span {
+  color: var(--primary);
+}
+
+.draft-feature p {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.draft-feature small {
+  color: var(--muted-foreground);
+  margin-top: 8px;
+  font-size: 10px;
+  display: block;
+}
+
+.primary-action {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border: 0;
+  border-radius: 4px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 13px;
+  padding: 13px 18px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.primary-action:hover {
+  opacity: 0.92;
+}
+
+.secondary-action {
+  background: transparent;
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  padding: 12px 18px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.retry-action {
+  margin-top: 18px;
+}
+
+/* Documentation Note & Status Tags */
+.documentation-note {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 15px;
+  margin-top: 26px;
+  padding: 22px 0;
+}
+
+.documentation-note > svg {
+  color: var(--muted-foreground);
+}
+
+.documentation-note h2 {
+  margin-bottom: 7px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.documentation-note p {
+  color: var(--muted-foreground);
+  max-width: 570px;
+  font-size: 11px;
+}
+
+.status-tag {
+  color: var(--competition-accent);
+  border: 1px solid color-mix(in oklch, var(--competition-accent) 28%, transparent);
+  display: inline-flex;
+  white-space: nowrap;
+  border-radius: 3px;
+  padding: 5px 9px;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+/* Generic League Page & Empty States */
+.league-page h1 {
+  letter-spacing: -1px;
+  font-size: 40px;
+  font-weight: 700;
+}
+
+.league-page > .competition-grid {
+  margin-top: 35px;
+}
+
+.data-notice {
+  color: var(--muted-foreground);
+  margin-top: 25px;
+  font-size: 12px;
+}
+
+.official-empty {
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 6px;
+  margin-top: 35px;
+  padding: 38px;
+}
+
+.official-empty h2 {
+  margin-bottom: 15px;
+  font-size: 23px;
+  font-weight: 700;
+}
+
+.official-empty p {
+  color: var(--muted-foreground);
+  margin-top: 9px;
+}
+
+.loading-skeleton {
+  margin-top: 18px;
+  display: grid;
+  gap: 10px;
+  max-width: 420px;
+}
+
+.skeleton-line {
+  height: 12px;
+  border-radius: 4px;
+  background: var(--muted);
+}
+
+.skeleton-line.short {
+  width: 65%;
+}
+
+.back-link {
+  color: var(--muted-foreground);
+  margin-bottom: 22px;
+  font-size: 12px;
+  display: inline-block;
+}
+
+.back-link:hover {
+  color: var(--primary);
+}
+
+.detail-back {
+  margin-top: 22px;
+  margin-bottom: 0;
+}
+
+/* Competition Detail Hero & Panels */
+.competition-hero {
+  isolation: isolate;
+  border: 1px solid color-mix(in oklch, var(--competition-border) 50%, transparent);
+  background: var(--competition-gradient);
+  border-radius: 7px;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  min-height: 365px;
+  padding: 40px;
+  position: relative;
+}
+
+.hero-backdrop {
+  object-fit: cover;
+  z-index: -1;
+  opacity: 0.45;
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+}
+
+.competition-hero-copy .eyebrow {
+  color: var(--competition-accent);
+  font-size: 9px;
+}
+
+.hero-wordmark {
+  object-fit: contain;
+  width: 245px;
+  height: 107px;
+  margin: 20px 0 12px;
+  display: block;
+}
+
+.competition-hero h1 {
+  letter-spacing: -1px;
+  font-size: 48px;
+  font-weight: 700;
+}
+
+.competition-hero-copy p {
+  color: var(--foreground);
+  margin: 12px 0 17px;
+}
+
+.hero-trophy {
+  object-fit: contain;
+  width: 177px;
+  height: 315px;
+  filter: drop-shadow(0 10px 20px var(--institutional-surface));
+  place-self: center;
+}
+
+.muted-note {
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+
+.competition-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.competition-panel {
+  background: var(--competition-surface);
+  border: 1px solid color-mix(in oklch, var(--competition-border) 28%, transparent);
+  border-top: 2px solid var(--competition-accent);
+  border-radius: 5px;
+  padding: 22px;
+}
+
+.panel-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.panel-title h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.panel-title h2 svg {
+  color: var(--competition-accent);
+}
+
+.empty-score {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px;
+  text-align: center;
+  color: var(--muted-foreground);
+  padding: 21px 0;
+  font-size: 12px;
+}
+
+.empty-score svg {
+  color: var(--competition-accent);
+}
+
+.competition-panel > p {
+  color: var(--muted-foreground);
+  text-align: center;
+  font-size: 11px;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.competition-panel table {
+  border-collapse: collapse;
+  text-align: left;
+  width: 100%;
+  font-size: 12px;
+}
+
+.competition-panel th {
+  color: var(--competition-accent);
+  background: color-mix(in oklch, var(--competition-accent) 6%, transparent);
+  padding: 12px 10px;
+  font-weight: 600;
+}
+
+.competition-panel td {
+  color: var(--muted-foreground);
+  border-bottom: 1px solid color-mix(in oklch, var(--competition-border) 18%, transparent);
+  padding: 24px 10px;
+}
+
+.empty-detail {
+  text-align: center;
+  padding: 15px 0;
+}
+
+.empty-detail svg {
+  color: var(--competition-accent);
+  margin: 0 auto 17px;
+}
+
+.empty-detail h3 {
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.empty-detail p {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.results-group {
+  margin-top: 32px;
+}
+
+.results-group > h2 {
+  color: var(--competition-accent);
+  margin-bottom: 15px;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.results-group .competition-panels {
+  grid-template-columns: 1fr;
+}
+
+/* ErrorBoundary & 404 */
+.boundary-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.boundary-screen.in-shell {
+  min-height: 55vh;
+}
+
+.boundary-card {
+  max-width: 460px;
+  width: 100%;
+  text-align: center;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 36px;
+}
+
+.boundary-card h1 {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.boundary-card p {
+  margin-top: 12px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.boundary-actions {
+  margin-top: 24px;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Responsive Breakpoints (matching reference site) */
+@media (width >= 1500px) {
+  .competition-card {
+    min-height: 475px;
+  }
+  .card-trophy {
+    width: 135px;
+    height: 240px;
+  }
+}
+
+@media (width <= 1100px) {
+  .app-layout {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+  .league-main {
+    padding: 30px 25px;
+  }
+  .league-topbar {
+    padding: 0 25px;
+  }
+  .competition-card {
+    padding: 18px;
+  }
+  .card-copy h3 {
+    font-size: 24px;
+  }
+  .overview-stats a {
+    gap: 9px;
+    padding: 18px 13px;
+  }
+  .institutional-tag {
+    display: none;
+  }
+  .draft-feature {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .draft-emblem {
+    display: none;
+  }
+}
+
+@media (width <= 800px) {
+  .app-layout {
+    display: block;
+  }
+  .league-sidebar {
+    display: none;
+  }
+  .league-sidebar.is-open {
+    z-index: 40;
+    width: 240px;
+    height: calc(100dvh - 70px);
+    box-shadow: 25px 0 50px var(--institutional-surface);
+    display: flex;
+    position: fixed;
+    top: 70px;
+    left: 0;
+    overflow-y: auto;
+  }
+  .mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 70px 0 0 0;
+    z-index: 30;
+    border: 0;
+    background: oklch(0% 0 0 / 0.55);
+    cursor: pointer;
+  }
+  .menu-toggle {
+    display: inline-flex;
+  }
+  .league-topbar {
+    height: 70px;
+    padding: 0 22px;
+    position: sticky;
+    top: 0;
+    z-index: 50;
+  }
+  .league-main {
+    padding: 30px 22px;
+  }
+  .dashboard-heading h1 {
+    font-size: 35px;
+  }
+  .league-footer {
+    margin: 0 22px;
+  }
+}
+
+@media (width <= 580px) {
+  .topbar-subtitle,
+  .topbar-slash {
+    display: none;
+  }
+  .topbar-leading {
+    font-size: 10px;
+  }
+  .topbar-draft {
+    font-size: 9px;
+  }
+  .dashboard-heading {
+    margin-bottom: 25px;
+  }
+  .dashboard-heading h1 {
+    font-size: 33px;
+  }
+  .dashboard-heading p:not(.eyebrow) {
+    font-size: 12px;
+  }
+  .overview-stats {
+    grid-template-columns: 1fr;
+    margin-bottom: 28px;
+  }
+  .overview-stats a {
+    gap: 18px;
+    padding: 16px 20px;
+  }
+  .overview-stats a + a {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+  .overview-stats strong {
+    font-size: 25px;
+  }
+  .section-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    margin-top: 28px;
+  }
+  .section-heading h2 {
+    font-size: 25px;
+  }
+  .competition-grid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .competition-card {
+    min-height: 380px;
+    padding: 24px;
+  }
+  .competition-wordmark {
+    width: 170px;
+    height: 74px;
+    left: 24px;
+  }
+  .card-trophy {
+    width: 118px;
+    height: 210px;
+    margin: 18px 8px -12px auto;
+  }
+  .card-copy h3 {
+    font-size: 31px;
+  }
+  .card-copy p {
+    max-width: 280px;
+    min-height: 0;
+  }
+  .draft-feature {
+    grid-template-columns: 1fr;
+    gap: 22px;
+    padding: 25px;
+  }
+  .primary-action {
+    justify-self: start;
+  }
+  .documentation-note {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: flex-start;
+  }
+  .documentation-note > .status-tag {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .league-footer {
+    flex-direction: column;
+  }
+  .league-page h1 {
+    font-size: 34px;
+  }
+  .official-empty {
+    padding: 25px;
+  }
+  .competition-hero {
+    grid-template-columns: minmax(0, 1fr) 110px;
+    min-height: 330px;
+    padding: 25px 20px;
+  }
+  .competition-hero h1 {
+    font-size: 34px;
+  }
+  .hero-wordmark {
+    width: 190px;
+    max-width: 100%;
+    height: 85px;
+  }
+  .hero-trophy {
+    width: 110px;
+    height: 230px;
+  }
+  .competition-hero-copy p {
+    font-size: 12px;
+  }
+  .competition-panels {
+    grid-template-columns: 1fr;
+  }
+  .competition-panel {
+    padding: 19px;
+  }
+  .panel-title h2 {
+    font-size: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  a,
+  button {
+    transition: none;
+  }
+  .competition-card:hover {
+    transform: none;
+  }
 }

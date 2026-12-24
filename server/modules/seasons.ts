@@ -17,6 +17,17 @@ const CreateSeasonSchema = z.object({
   notes: nullableText(500),
 });
 
+// code e year sao imutaveis apos a criacao para preservar codigos derivados (ex.: elencos) e integridade historica.
+const UpdateSeasonSchema = z
+  .object({
+    name: z.string().trim().min(2).max(100).optional(),
+    status: z.enum(['PLANNED', 'ACTIVE', 'ARCHIVED']).optional(),
+    start_date: optionalDate,
+    end_date: optionalDate,
+    notes: nullableText(500),
+  })
+  .strict();
+
 export function createSeasonsRouter(db: KnightDb): Router {
   const router = Router();
 
@@ -79,7 +90,7 @@ export function createSeasonsRouter(db: KnightDb): Router {
   router.patch(
     '/:id',
     asyncHandler((req, res) => {
-      const body = CreateSeasonSchema.partial().parse(req.body);
+      const body = UpdateSeasonSchema.parse(req.body);
       const actor = getActor(req);
 
       const updated = withTransaction(db, () => {

@@ -1,5 +1,7 @@
 import express from 'express';
+import type { Request } from 'express';
 import type { KnightDb } from './db/connection.ts';
+import { recordAuditLog } from './lib/audit.ts';
 import { errorMiddleware } from './lib/errors.ts';
 import { createAthletesRouter } from './modules/athletes.ts';
 import { createCompetitionsRouter } from './modules/competitions.ts';
@@ -16,14 +18,92 @@ import { createRostersRouter } from './modules/rosters.ts';
 import { createRulesRouter } from './modules/rules.ts';
 import { createSeasonsRouter } from './modules/seasons.ts';
 import { createTeamsRouter } from './modules/teams.ts';
+import {
+  createOptionalAuthMiddleware,
+  createRequireAuthMiddleware,
+  UnconfiguredAuthProvider,
+  type AuditDenialFn,
+} from './security/auth.ts';
+import { loadSecurityConfig, type SecurityConfig } from './security/config.ts';
+import {
+  createCorsMiddleware,
+  createHttpsRedirectMiddleware,
+  createMethodGuardMiddleware,
+  createRateLimitMiddleware,
+  createSecurityHeadersMiddleware,
+} from './security/http.ts';
+import { createSourceIsolationMiddleware } from './security/isolation.ts';
+import { createAuthorizationMiddleware, hasPermission } from './security/rbac.ts';
+import { sanitizeHeaderValue } from './security/sanitize.ts';
+import type { AuthProvider } from './security/types.ts';
 
-export function createApp(db: KnightDb) {
+export interface CreateAppOptions {
+  readonly authProvider?: AuthProvider;
+  readonly securityConfig?: Partial<SecurityConfig>;
+}
+
+export function createApp(db: KnightDb, options: CreateAppOptions = {}) {
+  const securityConfig = loadSecurityConfig(options.securityConfig);
+  const authProvider = options.authProvider ?? new UnconfiguredAuthProvider();
+
+  const recordSecurityDenial: AuditDenialFn = (req: Request, action, statusCode, reason) => {
+    try {
+      const cleanPath = (req.originalUrl || req.path).split('?')[0].slice(0, 200);
+      recordAuditLog(db, {
+        entityType: 'http_endpoint',
+        entityId: `${req.method.toUpperCase()} ${cleanPath}`,
+        action,
+        after: {
+          method: req.method.toUpperCase(),
+          path: cleanPath,
+          statusCode,
+          reason,
+          ip: req.ip ?? 'unknown',
+          origin: sanitizeHeaderValue(req.header('origin')),
+        },
+        actor: req.auth?.subject ?? 'unauthenticated',
+        source: req.auth?.system ?? 'UNAUTHENTICATED',
+        reason,
+      });
+    } catch {
+      // Never leak audit persistence internals back to callers
+    }
+  };
+
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '1mb' }));
+  app.set('trust proxy', securityConfig.trustProxy);
+  app.use(createHttpsRedirectMiddleware(securityConfig));
+  app.use(createSecurityHeadersMiddleware(securityConfig, false));
 
   const api = express.Router();
-  api.use('/health', createHealthRouter(db));
+  api.use(createSecurityHeadersMiddleware(securityConfig, true));
+  api.use(createMethodGuardMiddleware());
+  api.use(createCorsMiddleware(securityConfig, recordSecurityDenial));
+  api.use(express.json({ limit: securityConfig.jsonBodyLimit }));
+  api.use(
+    createRateLimitMiddleware({
+      windowMs: securityConfig.rateLimitWindowMs,
+      maxRequests: securityConfig.rateLimitMaxRequests,
+      maxWriteRequests: securityConfig.rateLimitWriteMaxRequests,
+      onDenial: recordSecurityDenial,
+    })
+  );
+
+  // Health: payload minimo sem autenticacao; payload completo apenas para principal autorizado
+  api.use(
+    '/health',
+    createOptionalAuthMiddleware(authProvider),
+    createHealthRouter(db, (req) =>
+      Boolean(req.auth && hasPermission(req.auth, 'official:read', securityConfig.roleBindings))
+    )
+  );
+
+  // Todas as demais rotas /api/v1/* exigem autenticacao, isolamento e RBAC (negar por padrao)
+  api.use(createRequireAuthMiddleware(authProvider, recordSecurityDenial));
+  api.use(createSourceIsolationMiddleware(recordSecurityDenial));
+  api.use(createAuthorizationMiddleware(securityConfig.roleBindings, recordSecurityDenial));
+
   api.use('/docs', createDocsRouter());
   api.use('/modalities', createModalitiesRouter(db));
   api.use('/teams', createTeamsRouter(db));
@@ -53,3 +133,4 @@ export function createApp(db: KnightDb) {
 
   return app;
 }
+

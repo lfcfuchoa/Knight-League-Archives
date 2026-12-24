@@ -24,4 +24,4 @@ Esta lista registra de forma explícita o que **não faz parte da entrega atual*
 - **Flag automática `status = 'TRADED'`** no endpoint `POST /api/v1/draft/:year/swap`.
 - **Endpoint de importação em lote (CSV/JSON)** para nomeação das 48 equipes, presidentes e ordem confirmada do Draft 2027.
 - **Cálculo automático de tabelas de classificação (standings)** por grupo/fase (depende do regulamento de cada modalidade).
-- **Testes automatizados adicionais** cobrindo todos os 65 endpoints e testes E2E da interface React.
+- **Testes automatizados adicionais** cobrindo os demais endpoints ainda sem teste dedicado (atualmente 12 testes cobrem seed, idempotência, `PRAGMA foreign_key_check`, equipes, presidentes, elencos/reativação P2, Draft trade, competição/isolamento Game, regras travadas, `PATCH` estrito P3/P4 e FKs `404` P5) e testes E2E da interface React.

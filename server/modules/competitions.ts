@@ -28,7 +28,20 @@ const CreateCompetitionSchema = z.object({
   end_date: optionalDate,
 });
 
-const UpdateCompetitionSchema = CreateCompetitionSchema.partial();
+// code, modality_id e season_id sao imutaveis apos a criacao para preservar referencias historicas e consistencia com partidas.
+const UpdateCompetitionSchema = z
+  .object({
+    name: z.string().trim().min(2).max(140).optional(),
+    rule_version_id: nullableText(80),
+    format_type: CompetitionFormatEnum.optional(),
+    status: z
+      .enum(['DRAFT', 'PENDING_REGULATION', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'])
+      .optional(),
+    description: nullableText(800),
+    start_date: optionalDate,
+    end_date: optionalDate,
+  })
+  .strict();
 
 const CreateStageSchema = z.object({
   stage_order: z.number().int().min(1).max(30),
@@ -232,6 +245,11 @@ export function createCompetitionsRouter(db: KnightDb): Router {
           .prepare('SELECT * FROM competitions WHERE id = ? OR code = ?')
           .get(req.params.id, req.params.id) as Record<string, unknown> | undefined;
         if (!current) throw new ApiError(404, 'COMPETITION_NOT_FOUND', 'Competicao nao encontrada.');
+
+        if (body.rule_version_id) {
+          const rv = db.prepare('SELECT id FROM rule_versions WHERE id = ?').get(body.rule_version_id);
+          if (!rv) throw new ApiError(404, 'RULE_VERSION_NOT_FOUND', 'Versao de regras nao encontrada.');
+        }
 
         db.prepare(
           `UPDATE competitions

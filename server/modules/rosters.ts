@@ -388,9 +388,14 @@ export function createRostersRouter(db: KnightDb): Router {
           .get(req.params.entryId, req.params.id) as Record<string, unknown> | undefined;
         if (!current) throw new ApiError(404, 'ROSTER_ENTRY_NOT_FOUND', 'Vinculo de elenco nao encontrado.');
 
-        const roster = db.prepare('SELECT modality_id, status FROM rosters WHERE id = ?').get(req.params.id) as {
+        const roster = db
+          .prepare('SELECT id, modality_id, season_id, status, max_athletes FROM rosters WHERE id = ?')
+          .get(req.params.id) as {
+          id: string;
           modality_id: string;
+          season_id: string;
           status: string;
+          max_athletes: number | null;
         };
         if (roster.status === 'LOCKED') {
           throw new ApiError(409, 'ROSTER_LOCKED', 'Este elenco esta travado e nao aceita alteracoes.');
@@ -409,7 +414,53 @@ export function createRostersRouter(db: KnightDb): Router {
           }
         }
 
+        const wasActive = (current.is_active as number) === 1;
         const nextActive = body.is_active !== undefined ? (body.is_active ? 1 : 0) : (current.is_active as number);
+
+        if (nextActive === 1) {
+          const activeConflict = db
+            .prepare(
+              `SELECT r.id AS roster_id, t.name AS team_name
+               FROM roster_entries re
+               JOIN rosters r ON r.id = re.roster_id
+               JOIN teams t ON t.id = r.team_id
+               WHERE re.athlete_id = ?
+                 AND re.is_active = 1
+                 AND r.modality_id = ?
+                 AND r.season_id = ?
+                 AND re.id != ?`
+            )
+            .get(
+              current.athlete_id as string,
+              roster.modality_id,
+              roster.season_id,
+              current.id as string
+            ) as { roster_id: string; team_name: string } | undefined;
+
+          if (activeConflict) {
+            throw new ApiError(
+              409,
+              'ATHLETE_ALREADY_ROSTERED',
+              `Este atleta ja possui vinculo ativo nesta modalidade e temporada pela equipe ${activeConflict.team_name}.`
+            );
+          }
+
+          if (!wasActive && roster.max_athletes !== null) {
+            const activeCount = (
+              db
+                .prepare('SELECT COUNT(*) AS c FROM roster_entries WHERE roster_id = ? AND is_active = 1')
+                .get(roster.id) as { c: number }
+            ).c;
+            if (activeCount >= roster.max_athletes) {
+              throw new ApiError(
+                422,
+                'ROSTER_FULL',
+                `Limite maximo de ${roster.max_athletes} atletas atingido para este elenco.`
+              );
+            }
+          }
+        }
+
         const ts = nowIso();
         const nextLeftAt = nextActive === 0 ? ((current.left_at as string | null) ?? ts) : null;
 
@@ -433,6 +484,12 @@ export function createRostersRouter(db: KnightDb): Router {
           ts,
           current.id as string
         );
+
+        if (!wasActive && nextActive === 1) {
+          db.prepare(
+            "UPDATE athletes SET status = 'CONTRACTED', updated_at = ? WHERE id = ? AND status IN ('FREE_AGENT', 'DRAFT_PROSPECT')"
+          ).run(ts, current.athlete_id as string);
+        }
 
         const after = db.prepare('SELECT * FROM roster_entries WHERE id = ?').get(current.id as string) as Record<
           string,

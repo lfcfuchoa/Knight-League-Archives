@@ -22,6 +22,7 @@ Backend oficial e console administrativo inicial do ecossistema **Knight League*
 ├── index.html
 ├── metadata.json
 ├── package.json
+├── package-lock.json               # Lockfile oficial para instalação reprodutível (npm ci)
 ├── tsconfig.json
 ├── vite.config.ts
 ├── server.ts                       # Entrypoint (inicializa DB, seed, API e Vite/dist)
@@ -60,7 +61,7 @@ Backend oficial e console administrativo inicial do ecossistema **Knight League*
 │   ├── lib/                        # api.ts, types.ts, labels.ts
 │   └── views/                      # 10 views cobrindo todos os módulos
 ├── tests/
-│   └── core.test.ts                # 7 testes automatizados de integração e integridade
+│   └── core.test.ts                # 12 testes automatizados de integração, integridade e regressão (P2–P5)
 └── docs/
     ├── DATA_MODEL.md               # Modelo de dados completo (25 tabelas e triggers)
     ├── API_DOCUMENTATION.md        # Documentação dos 65 endpoints reais
@@ -73,13 +74,17 @@ Backend oficial e console administrativo inicial do ecossistema **Knight League*
 ## Requisitos
 
 - Node.js `>= 22.x` (necessário para `node:sqlite` / `DatabaseSync` e type-stripping nativo no script `start`).
-- `npm` (ou `bun`).
+- `npm` (`package-lock.json` versionado com `esbuild@^0.28.0` compatível com `vite@8.x` e `tsx@4.21.0`).
 
 ## Instalação
 
+Instalação limpa e reprodutível (recomendada):
+
 ```bash
-npm install
+npm ci
 ```
+
+Para atualização de dependências em desenvolvimento, use `npm install`. Não é necessário `--legacy-peer-deps`.
 
 Copie o arquivo de variáveis de ambiente se desejar customizar o caminho do banco:
 
@@ -104,7 +109,7 @@ cp .env.example .env
 | `npm run dev` | Inicia Express + Vite middleware em `http://0.0.0.0:3000` (executa schema e seed idempotente automaticamente no boot). |
 | `npm run build` | Gera o frontend em `dist/` e o bundle do servidor em `server.js` via `esbuild`. |
 | `npm start` | Executa `node --no-warnings server.ts` (requer Node 22+; em produção defina `NODE_ENV=production`). |
-| `npm test` | Executa os 7 testes automatizados de integração em `tests/core.test.ts` usando banco SQLite em memória. |
+| `npm test` | Executa os 12 testes automatizados de integração e regressão em `tests/core.test.ts` usando banco SQLite em memória. |
 | `npm run lint` | Executa verificação de tipos TypeScript (`tsc --noEmit`). |
 | `npm run clean` | Remove `dist/` e `server.js`. |
 

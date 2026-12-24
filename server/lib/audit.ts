@@ -1,4 +1,5 @@
 import type { KnightDb } from '../db/connection.ts';
+import { sanitizeForAudit } from '../security/sanitize.ts';
 import { createId, nowIso } from './id.ts';
 
 export interface AuditInput {
@@ -23,9 +24,9 @@ export function recordAuditLog(db: KnightDb, input: AuditInput): string {
     input.entityType,
     input.entityId,
     input.action,
-    input.before !== undefined ? JSON.stringify(input.before) : null,
-    input.after !== undefined ? JSON.stringify(input.after) : null,
-    input.actor ?? 'api_client',
+    input.before !== undefined ? JSON.stringify(sanitizeForAudit(input.before)) : null,
+    input.after !== undefined ? JSON.stringify(sanitizeForAudit(input.after)) : null,
+    input.actor ?? 'unauthenticated',
     input.source ?? 'OFFICIAL_API',
     input.reason ?? null,
     nowIso()

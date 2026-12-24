@@ -55,6 +55,8 @@ schema_migrations (controle de versão do DDL)
 | `start_date`, `end_date`, `notes` | `TEXT NULL` |
 | `created_at`, `updated_at` | `TEXT NOT NULL` |
 
+- **Imutabilidade via API**: `code` e `year` são imutáveis após a criação (`PATCH /api/v1/seasons/:id` rejeita esses campos com HTTP `400 VALIDATION_ERROR`) para preservar códigos derivados (como códigos de elencos) e integridade histórica.
+
 ### Modalidades, Posições e Regras
 
 #### 3. `modalities`
@@ -147,6 +149,7 @@ schema_migrations (controle de versão do DDL)
 
 #### 14. `competitions`
 `id (PK)`, `code (UNIQUE)`, `name`, `modality_id (FK modalities RESTRICT)`, `season_id (FK seasons RESTRICT)`, `rule_version_id (FK rule_versions RESTRICT NULL)`, `format_type ('PENDING_REGULATION','LEAGUE','GROUPS_AND_KNOCKOUT','KNOCKOUT','SWISS','CIRCUIT','CUSTOM_MULTI_STAGE')`, `status ('DRAFT','PENDING_REGULATION','SCHEDULED','IN_PROGRESS','COMPLETED','CANCELLED')`, `data_origin CHECK ('OFFICIAL_REGISTRY','IMPORTED_VERIFIED')`, `description`, `start_date`, `end_date`, `created_at`, `updated_at`.
+- **Imutabilidade via API**: `code`, `modality_id` e `season_id` são imutáveis após a criação (`PATCH /api/v1/competitions/:id` rejeita esses campos com HTTP `400 VALIDATION_ERROR`) para preservar histórico e consistência com partidas.
 
 #### 15. `competition_stages`
 `id (PK)`, `competition_id (FK competitions CASCADE)`, `stage_order (>=1)`, `name`, `stage_type ('GROUP_STAGE','LEAGUE_PHASE','KNOCKOUT','SWISS','PLAY_IN','FINAL','HEAT_SERIES','CUSTOM_PENDING')`, `status ('PLANNED','ACTIVE','COMPLETED','CANCELLED')`, `rules_notes`, `created_at`, `updated_at`.
@@ -216,3 +219,21 @@ schema_migrations (controle de versão do DDL)
 | `draft_events` | 1 | `DRAFT-2027` (`ORDER_PENDING`, `rounds_count = NULL`) |
 | `draft_picks` | 48 | Rodada 1, picks `1..48` (`OPEN`, `selected_athlete_id = NULL`) |
 | `people`, `athletes`, `rosters`, `team_presidents`, `competitions`, `matches`, `rating_snapshots`, `stat_records`, `game_simulation_records` | 0 | Vazios (sem dados ou estatísticas inventadas) |
+
+## Armazenamento SQLite vs. Contrato REST (`/api/v1`)
+
+O DDL SQLite não deve ser usado como substituto direto dos DTOs REST (`docs/openapi.yaml`). As principais diferenças reais de serialização e lacunas pendentes são:
+
+1. **Flags (`INTEGER 0|1` vs. `boolean`)**: no banco todas as flags são `INTEGER CHECK (0,1)`. Na API REST, a maioria é convertida para `boolean`, **exceto 3 sub-objetos aninhados** que retornam `0 | 1` bruto:
+   - `GET /api/v1/people/:id` → `athlete_profile.draft_eligible`
+   - `GET /api/v1/people/:id` → `presidencies[].is_current`
+   - `GET /api/v1/athletes/:id` → `roster_history[].is_active`
+2. **Colunas JSON (`*_json`)**: a API retorna **duplamente** a string `TEXT` bruta (`*_json`) e o objeto parseado (`object | null`), exceto em `GET /api/v1/game-isolation/records` → `blockedAttempts[]`, que retorna `before_json`, `after_json` e `after` (**sem** `before` parseado).
+3. **Datas e timezone**: `birth_date`, `term_start` (default `YYYY-MM-DD`) e `term_end` usam data civil; timestamps de auditoria (`created_at`, `updated_at`, `joined_at`, `left_at`, `recorded_at`, `received_at`) usam UTC ISO-8601 (`toISOString()`); entradas `optionalDate` aceitam `YYYY-MM-DD` ou ISO-8601 com/sem offset sem normalização forçada para UTC.
+4. **Incompatibilidade `MATCH_PARTICIPANT` e FKs polimórficas (`C11`)**: `stat_metric_definitions.entity_scope` aceita `'MATCH_PARTICIPANT'`, mas `stat_records.entity_type` aceita apenas `'ATHLETE'` ou `'TEAM'`. Além disso, `rating_snapshots.entity_id` e `stat_records.entity_id` são colunas polimórficas **sem FK no DDL** e sem validação de existência na camada de aplicação atual.
+5. **Dados pessoais sensíveis (`C14`)**: `people.document_code` e `people.birth_date` são armazenados em texto simples e expostos nos endpoints `/people` sem autenticação/RBAC. A política de privacidade e audiência está **PENDENTE DE DEFINIÇÃO**.
+6. **Entidades e atributos oficiais ausentes (`C12`, `C13`, `C15`)**: o schema atual **não modela**:
+   - associação de competições às identidades **QUALIFIER**, **MAJOR** e **THE CROWN**;
+   - critérios fechados de classificação, desempate e progressão de chaveamento (`standings_rule_json` é JSON livre);
+   - cores, logos, brasões ou identidade visual oficial das 48 equipes.
+

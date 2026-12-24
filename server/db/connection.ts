@@ -21,6 +21,11 @@ export function openDatabase(customPath?: string): KnightDb {
   const db = new DatabaseSync(dbPath);
   if (dbPath !== ':memory:') {
     db.exec('PRAGMA journal_mode = WAL;');
+    try {
+      fs.chmodSync(dbPath, 0o600);
+    } catch {
+      // Ignore chmod errors on filesystems that do not support POSIX modes
+    }
   }
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA busy_timeout = 5000;');
